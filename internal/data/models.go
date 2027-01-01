@@ -619,8 +619,8 @@ type User struct {
 	// as the repo with ID LegacyAppRepoID until the user next changes their
 	// repos, which moves it into AppRepos and clears it. Use CustomAppRepos.
 	AppRepoURL   string      `json:"app_repo_url"`
-	AppRepos     AppRepoList `gorm:"type:text"        json:"app_repos"`
-	AddAppsToTop bool        `gorm:"default:false"    json:"add_apps_to_top"`
+	AppRepos     AppRepoList `gorm:"type:text"     json:"app_repos"`
+	AddAppsToTop bool        `gorm:"default:false" json:"add_apps_to_top"`
 
 	Devices        []Device             `gorm:"foreignKey:Username;references:Username" json:"devices"`
 	Credentials    []WebAuthnCredential `gorm:"foreignKey:UserID;references:Username"   json:"credentials"`
