@@ -58,7 +58,7 @@ func (s *Server) handleAddAppGet(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.systemAppsCacheMutex.RUnlock()
-	customApps := apps.ListUserApps(s.DataDir, user.Username)
+	customApps := apps.ListUserApps(s.DataDir, user.Username, user.CustomAppRepos().IDs())
 
 	// External Provider Apps (e.g. Screeny)
 	titleCaser := cases.Title(language.English)
@@ -631,13 +631,8 @@ func (s *Server) handleAppThumbnail(w http.ResponseWriter, r *http.Request) {
 
 	// 2. If not found in system apps, check user apps (if logged in)
 	if appMeta == nil && user != nil {
-		userApps := apps.ListUserApps(s.DataDir, user.Username)
-		for i := range userApps {
-			if userApps[i].ID == id {
-				meta := userApps[i]
-				appMeta = &meta
-				break
-			}
+		if meta, ok := apps.FindUserApp(apps.ListUserApps(s.DataDir, user.Username, user.CustomAppRepos().IDs()), id); ok {
+			appMeta = &meta
 		}
 	}
 

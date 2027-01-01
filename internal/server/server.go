@@ -69,6 +69,9 @@ type Server struct {
 	OIDCProvider      *OIDCProvider
 
 	userRepoLocks sync.Map // username -> *sync.Mutex, see lockUserRepos
+	// checkRepoURLHook replaces data.ValidateAppRepoURL in tests, which clone
+	// from local paths.
+	checkRepoURLHook func(string) error
 
 	systemAppsCache                      []apps.AppMetadata
 	systemAppsCacheMutex                 sync.RWMutex

@@ -208,14 +208,17 @@ func UserRepoDir(repoID string) string {
 }
 
 // ListUserApps lists a user's uploaded apps followed by the apps of each of
-// their cloned custom apps repos (the legacy repo first, then users/<name>/repos/*
-// by directory name).
+// their custom apps repos, in the order of repoIDs (the user's stored list,
+// oldest first). Repos not in repoIDs are not listed even if a clone of them
+// is still on disk.
 //
 // App IDs are the app's directory name, which existing installations, the
 // preview route and the push API's appID refer to. When a repo app has the same
-// directory name as an app listed before it, its ID becomes "<name>@<repoID>"
-// so that every ID resolves to exactly one app.
-func ListUserApps(dataDir, username string) []AppMetadata {
+// directory name as an app listed before it, its ID becomes "<name>@<repoID>",
+// so that every ID resolves to exactly one app and adding a repo never changes
+// what an existing ID resolves to. FindUserApp also accepts "<name>@<repoID>"
+// for an app that kept its plain ID, so callers can always pin the repo.
+func ListUserApps(dataDir, username string, repoIDs []string) []AppMetadata {
 	var allApps []AppMetadata
 
 	// 1. Uploaded Apps
@@ -232,55 +235,67 @@ func ListUserApps(dataDir, username string) []AppMetadata {
 	for _, a := range allApps {
 		seen[a.ID] = true
 	}
-	for _, repoID := range userRepoIDs(dataDir, username) {
-		repoApps, err := scanUserAppsDir(dataDir, username, filepath.Join(UserRepoDir(repoID), "apps"), "Git Repository app")
-		if err != nil {
-			slog.Warn("Failed to list user repo apps", "repo", repoID, "error", err)
+	for _, repoID := range repoIDs {
+		if !validRepoID(repoID) {
+			slog.Warn("Skipping user repo with invalid ID", "user", username, "repo", repoID)
 			continue
 		}
-		for i := range repoApps {
-			repoApps[i].RepoID = repoID
-			if seen[repoApps[i].ID] {
-				repoApps[i].ID += "@" + repoID
+		repoApps, err := scanUserAppsDir(dataDir, username, filepath.Join(UserRepoDir(repoID), "apps"), "Git Repository app")
+		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				slog.Warn("Failed to list user repo apps", "repo", repoID, "error", err)
 			}
-			seen[repoApps[i].ID] = true
+			continue
 		}
-		allApps = append(allApps, repoApps...)
+		for _, app := range repoApps {
+			// "@" is the separator of qualified IDs, so a directory name
+			// containing one could take another app's qualified ID.
+			if strings.Contains(app.ID, "@") {
+				slog.Warn("Skipping repo app whose directory name contains '@'", "repo", repoID, "app", app.ID)
+				continue
+			}
+			app.RepoID = repoID
+			if seen[app.ID] {
+				app.ID = qualifiedAppID(app.PackageName, repoID)
+				for n := 2; seen[app.ID]; n++ { // only an uploaded app named like this
+					app.ID = fmt.Sprintf("%s-%d", qualifiedAppID(app.PackageName, repoID), n)
+				}
+			}
+			seen[app.ID] = true
+			allApps = append(allApps, app)
+		}
 	}
 
 	return allApps
 }
 
-// userRepoIDs returns the IDs of the user's cloned repos, found on disk: the
-// legacy repo if present, then each directory under repos/ in name order.
-// Directories whose name isn't a valid repo ID are skipped.
-func userRepoIDs(dataDir, username string) []string {
-	userDir := filepath.Join(dataDir, "users", username)
-	var ids []string
-	if info, err := os.Lstat(filepath.Join(userDir, legacyRepoID)); err == nil && info.IsDir() {
-		ids = append(ids, legacyRepoID)
-	}
-	entries, err := os.ReadDir(filepath.Join(userDir, "repos"))
-	if err != nil {
-		if !errors.Is(err, fs.ErrNotExist) {
-			slog.Warn("Failed to list user repos", "user", username, "error", err)
-		}
-		return ids
-	}
-	for _, e := range entries { // os.ReadDir sorts by name
-		if e.IsDir() && validRepoDirName(e.Name()) {
-			ids = append(ids, e.Name())
-		}
-	}
-	return ids
+// qualifiedAppID is the ID of a repo app that is unique across repos.
+func qualifiedAppID(dirName, repoID string) string {
+	return dirName + "@" + repoID
 }
 
-// validRepoDirName mirrors data.ValidAppRepoID.
-func validRepoDirName(name string) bool {
-	if name == "" || len(name) > 63 || name == legacyRepoID {
+// FindUserApp returns the app with the given ID from a ListUserApps result, or
+// the repo app that "<name>@<repoID>" names.
+func FindUserApp(userApps []AppMetadata, id string) (AppMetadata, bool) {
+	for _, app := range userApps {
+		if app.ID == id {
+			return app, true
+		}
+	}
+	for _, app := range userApps {
+		if app.RepoID != "" && qualifiedAppID(app.PackageName, app.RepoID) == id {
+			return app, true
+		}
+	}
+	return AppMetadata{}, false
+}
+
+// validRepoID mirrors data.ValidAppRepoID.
+func validRepoID(id string) bool {
+	if id == "" || len(id) > 63 {
 		return false
 	}
-	for i, c := range name {
+	for i, c := range id {
 		switch {
 		case c >= 'a' && c <= 'z', c >= '0' && c <= '9':
 		case c == '-' && i > 0:

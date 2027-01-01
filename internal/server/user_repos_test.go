@@ -1,6 +1,10 @@
 package server
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -50,6 +54,7 @@ func loadTestUser(t *testing.T, s *Server, username string) data.User {
 
 func TestAddAndDeleteUserRepo(t *testing.T) {
 	s := newTestServer(t)
+	allowLocalRepoURLs(s)
 	legacyURL := newAppsSourceRepo(t)
 	user := data.User{Username: "u", APIKey: "k", AppRepoURL: legacyURL}
 	require.NoError(t, s.DB.Create(&user).Error)
@@ -84,6 +89,7 @@ func TestAddAndDeleteUserRepo(t *testing.T) {
 
 func TestAddUserRepoCloneFailureStoresNothing(t *testing.T) {
 	s := newTestServer(t)
+	allowLocalRepoURLs(s)
 	require.NoError(t, s.DB.Create(&data.User{Username: "u", APIKey: "k"}).Error)
 
 	missing := filepath.Join(t.TempDir(), "does-not-exist")
@@ -97,6 +103,7 @@ func TestAddUserRepoCloneFailureStoresNothing(t *testing.T) {
 
 func TestAddUserRepoLimit(t *testing.T) {
 	s := newTestServer(t)
+	allowLocalRepoURLs(s)
 	s.Config.MaxUserAppRepos = 1
 	require.NoError(t, s.DB.Create(&data.User{Username: "u", APIKey: "k", AppRepoURL: "https://example.com/a.git"}).Error)
 
@@ -106,6 +113,7 @@ func TestAddUserRepoLimit(t *testing.T) {
 
 func TestSetUserRepoOnlyTouchesLegacyRepo(t *testing.T) {
 	s := newTestServer(t)
+	allowLocalRepoURLs(s)
 	other := data.AppRepo{ID: "other", URL: "https://example.com/other.git"}
 	require.NoError(t, s.DB.Create(&data.User{Username: "u", APIKey: "k", AppRepos: data.AppRepoList{other}}).Error)
 
@@ -151,4 +159,125 @@ func loadTestRepos(t *testing.T, s *Server, username string) data.AppRepoList {
 	t.Helper()
 	u := loadTestUser(t, s, username)
 	return u.CustomAppRepos()
+}
+
+// allowLocalRepoURLs lets s clone the local-path repos tests create.
+func allowLocalRepoURLs(s *Server) {
+	s.checkRepoURLHook = func(string) error { return nil }
+}
+
+func TestAddUserRepoRejectsLocalURLs(t *testing.T) {
+	s := newTestServer(t)
+	require.NoError(t, s.DB.Create(&data.User{Username: "u", APIKey: "k"}).Error)
+	local := newAppsSourceRepo(t)
+
+	for _, u := range []string{local, "file://" + local} {
+		rr := postRepoForm(t, s, "u", "/settings/repos", url.Values{"url": {u}})
+		require.Equal(t, http.StatusSeeOther, rr.Code, u)
+	}
+	assert.Empty(t, loadTestRepos(t, s, "u"))
+	assert.NoDirExists(t, filepath.Join(s.DataDir, "users", "u", "repos"))
+
+	postRepoForm(t, s, "u", "/set_user_repo", url.Values{"app_repo_url": {local}})
+	assert.Empty(t, loadTestRepos(t, s, "u"))
+	assert.NoDirExists(t, filepath.Join(s.DataDir, "users", "u", "repo"))
+}
+
+func TestSyncRefusesStoredLocalURL(t *testing.T) {
+	// A URL stored by an earlier version was never checked.
+	s := newTestServer(t)
+	local := newAppsSourceRepo(t)
+	require.NoError(t, s.DB.Create(&data.User{Username: "u", APIKey: "k", AppRepoURL: local}).Error)
+
+	s.refreshAllCustomAppsRepos()
+	postRepoForm(t, s, "u", "/refresh_user_repo", nil)
+	postRepoForm(t, s, "u", "/settings/repos/repo/refresh", nil)
+	assert.NoDirExists(t, filepath.Join(s.DataDir, "users", "u", "repo"))
+}
+
+func TestRefreshAllCustomAppsReposRespectsBlock(t *testing.T) {
+	s := newTestServer(t)
+	allowLocalRepoURLs(s)
+	s.Config.BlockCustomApps = true
+	src := newAppsSourceRepo(t)
+	require.NoError(t, s.DB.Create(&data.User{Username: "plain", APIKey: "k1", AppRepos: data.AppRepoList{{ID: "apps", URL: src}}}).Error)
+	require.NoError(t, s.DB.Create(&data.User{Username: "admin", APIKey: "k2", IsAdmin: true, AppRepos: data.AppRepoList{{ID: "apps", URL: src}}}).Error)
+
+	s.refreshAllCustomAppsRepos()
+	assert.NoDirExists(t, s.userRepoPath("plain", "apps"))
+	assert.DirExists(t, filepath.Join(s.userRepoPath("admin", "apps"), ".git"))
+}
+
+func TestSetUserRepoFailedCloneKeepsList(t *testing.T) {
+	s := newTestServer(t)
+	allowLocalRepoURLs(s)
+	legacy := newAppsSourceRepo(t)
+	require.NoError(t, s.DB.Create(&data.User{Username: "u", APIKey: "k", AppRepoURL: legacy}).Error)
+	postRepoForm(t, s, "u", "/refresh_user_repo", nil)
+	require.DirExists(t, filepath.Join(s.DataDir, "users", "u", "repo", ".git"))
+
+	postRepoForm(t, s, "u", "/set_user_repo", url.Values{"app_repo_url": {filepath.Join(t.TempDir(), "missing")}})
+	assert.Equal(t, data.AppRepoList{{ID: data.LegacyAppRepoID, URL: legacy}}, loadTestRepos(t, s, "u"))
+	assert.DirExists(t, filepath.Join(s.DataDir, "users", "u", "repo", ".git"), "the old clone survives")
+}
+
+func importTestConfig(t *testing.T, s *Server, username string, cfg data.User) {
+	t.Helper()
+	jsonData, err := json.Marshal(cfg)
+	require.NoError(t, err)
+	body := new(bytes.Buffer)
+	writer := multipart.NewWriter(body)
+	part, err := writer.CreateFormFile("file", "config.json")
+	require.NoError(t, err)
+	_, err = part.Write(jsonData)
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
+
+	req := httptest.NewRequest(http.MethodPost, "/import_user_config", body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	user := loadTestUser(t, s, username)
+	req = req.WithContext(context.WithValue(req.Context(), userContextKey, &user))
+	rr := httptest.NewRecorder()
+	s.handleImportUserConfig(rr, req)
+	require.Equal(t, http.StatusSeeOther, rr.Code)
+}
+
+func TestImportUserConfigRepos(t *testing.T) {
+	s := newTestServer(t)
+	allowLocalRepoURLs(s)
+	keep := data.AppRepo{ID: "keep", URL: newAppsSourceRepo(t)}
+	gone := data.AppRepo{ID: "gone", URL: newAppsSourceRepo(t)}
+	moved := data.AppRepo{ID: "moved", URL: newAppsSourceRepo(t)}
+	require.NoError(t, s.DB.Create(&data.User{Username: "u", APIKey: "k", AppRepos: data.AppRepoList{keep, gone, moved}}).Error)
+	for _, r := range []data.AppRepo{keep, gone, moved} {
+		require.NoError(t, s.syncUserRepo(context.Background(), "u", r))
+	}
+
+	// A legacy AppRepoURL in the file moves into the list.
+	movedElsewhere := data.AppRepo{ID: "moved", URL: "https://example.com/elsewhere.git"}
+	importTestConfig(t, s, "u", data.User{Username: "u", AppRepoURL: "https://example.com/legacy.git", AppRepos: data.AppRepoList{keep, movedElsewhere}})
+
+	got := loadTestUser(t, s, "u")
+	assert.Empty(t, got.AppRepoURL)
+	assert.Equal(t, data.AppRepoList{{ID: data.LegacyAppRepoID, URL: "https://example.com/legacy.git"}, keep, movedElsewhere}, got.AppRepos)
+	assert.DirExists(t, s.userRepoPath("u", "keep"), "an unchanged repo keeps its clone")
+	assert.NoDirExists(t, s.userRepoPath("u", "gone"), "a dropped repo's clone is removed")
+	assert.NoDirExists(t, s.userRepoPath("u", "moved"), "a clone of the old URL is removed")
+}
+
+func TestImportUserConfigRejectsBadRepos(t *testing.T) {
+	s := newTestServer(t)
+	orig := data.AppRepoList{{ID: "apps", URL: "https://example.com/apps.git"}}
+	require.NoError(t, s.DB.Create(&data.User{Username: "u", APIKey: "k", AppRepos: orig}).Error)
+
+	for name, repos := range map[string]data.AppRepoList{
+		"local path": {{ID: "x", URL: "/data/users/alice/repos/private"}},
+		"file url":   {{ID: "x", URL: "file:///data/users/alice/repo"}},
+		"bad id":     {{ID: "../alice", URL: "https://example.com/a.git"}},
+	} {
+		importTestConfig(t, s, "u", data.User{Username: "u", AppRepos: repos})
+		assert.Equal(t, orig, loadTestRepos(t, s, "u"), name)
+	}
+	importTestConfig(t, s, "u", data.User{Username: "u", AppRepoURL: "/data/users/alice/repo"})
+	assert.Equal(t, orig, loadTestRepos(t, s, "u"), "legacy field")
 }

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"tronbyt-server/internal/apps"
 	"tronbyt-server/internal/data"
@@ -19,6 +20,11 @@ import (
 )
 
 const userReposSettingsURL = "/settings/content"
+
+// userRepoSyncTimeout bounds one clone or fetch of a custom apps repo, so a
+// slow or stalled remote can't hold a user's repo lock, or the scheduled
+// refresh of every user, indefinitely.
+const userRepoSyncTimeout = 2 * time.Minute
 
 // userRepoView is a custom apps repo as the settings page shows it.
 type userRepoView struct {
@@ -33,8 +39,8 @@ func (s *Server) userRepoPath(username, repoID string) string {
 }
 
 // lockUserRepos serializes changes to one user's repo list and clones, so two
-// requests can't both read the list, change it and write it back. It returns
-// the unlock function.
+// requests can't both read the list, change it and write it back, and a clone
+// can't race the removal of its directory. It returns the unlock function.
 func (s *Server) lockUserRepos(username string) func() {
 	mu, _ := s.userRepoLocks.LoadOrStore(username, &sync.Mutex{})
 	m := mu.(*sync.Mutex)
@@ -65,6 +71,19 @@ func (s *Server) saveUserRepos(ctx context.Context, username string, repos data.
 		Select("AppRepos", "AppRepoURL").
 		Updates(ctx, data.User{AppRepos: repos, AppRepoURL: ""})
 	return err
+}
+
+// removeUserRepoClones deletes the clones of repos in old that new doesn't
+// have with the same ID and URL. Call it with the user's repo lock held.
+func (s *Server) removeUserRepoClones(username string, old, new data.AppRepoList) {
+	for _, repo := range old {
+		if slices.Contains(new, repo) {
+			continue
+		}
+		if err := os.RemoveAll(s.userRepoPath(username, repo.ID)); err != nil {
+			slog.Error("Failed to remove user repo directory", "user", username, "repo", repo.ID, "error", err)
+		}
+	}
 }
 
 // newAppRepoID derives a readable, unique ID from a repo URL: its last path
@@ -116,9 +135,28 @@ func slugifyRepoID(s string) string {
 	return strings.Trim(b.String(), "-")
 }
 
-// syncUserRepo clones or updates one repo.
-func (s *Server) syncUserRepo(username string, repo data.AppRepo) error {
-	return gitutils.EnsureRepo(s.userRepoPath(username, repo.ID), repo.URL, s.Config.GitHubToken, true, s.Config.MaxRepoSize())
+// syncUserRepo clones or updates one repo, within userRepoSyncTimeout. URLs
+// stored by an earlier version are checked here too, since they were never
+// validated on the way in.
+func (s *Server) syncUserRepo(ctx context.Context, username string, repo data.AppRepo) error {
+	if err := s.checkRepoURL(repo.URL); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, userRepoSyncTimeout)
+	defer cancel()
+	return gitutils.EnsureRepoContext(ctx, s.userRepoPath(username, repo.ID), repo.URL, s.Config.GitHubToken, true, s.Config.MaxRepoSize())
+}
+
+// cloneNewUserRepo clones a repo that isn't saved yet, removing whatever the
+// attempt left behind when it fails.
+func (s *Server) cloneNewUserRepo(ctx context.Context, username string, repo data.AppRepo) error {
+	if err := s.syncUserRepo(ctx, username, repo); err != nil {
+		if rmErr := os.RemoveAll(s.userRepoPath(username, repo.ID)); rmErr != nil {
+			slog.Error("Failed to remove partial user repo clone", "user", username, "repo", repo.ID, "error", rmErr)
+		}
+		return err
+	}
+	return nil
 }
 
 // userRepoViews builds the settings page's list of repos.
@@ -147,6 +185,10 @@ func (s *Server) handleAddUserRepo(w http.ResponseWriter, r *http.Request) {
 		s.flashAndRedirect(w, r, "Repository URL is required.", userReposSettingsURL, http.StatusSeeOther)
 		return
 	}
+	if err := s.checkRepoURL(repoURL); err != nil {
+		s.flashAndRedirect(w, r, "Repository URL must be a remote https, http, ssh or git URL.", userReposSettingsURL, http.StatusSeeOther)
+		return
+	}
 
 	defer s.lockUserRepos(user.Username)()
 
@@ -166,21 +208,17 @@ func (s *Server) handleAddUserRepo(w http.ResponseWriter, r *http.Request) {
 	}
 
 	repo := data.AppRepo{ID: newAppRepoID(repoURL, repos), URL: repoURL}
-	path := s.userRepoPath(user.Username, repo.ID)
-	if err := s.syncUserRepo(user.Username, repo); err != nil {
+	// Finish the clone even if the client goes away; the timeout still applies.
+	ctx := context.WithoutCancel(r.Context())
+	if err := s.cloneNewUserRepo(ctx, user.Username, repo); err != nil {
 		slog.Error("Failed to clone user repo", "user", user.Username, "url", repoURL, "error", err)
-		if rmErr := os.RemoveAll(path); rmErr != nil {
-			slog.Error("Failed to remove partial user repo clone", "path", path, "error", rmErr)
-		}
 		s.flashAndRedirect(w, r, "Failed to clone repository. Check the URL and server logs.", userReposSettingsURL, http.StatusSeeOther)
 		return
 	}
 
-	if err := s.saveUserRepos(r.Context(), user.Username, append(repos, repo)); err != nil {
+	if err := s.saveUserRepos(ctx, user.Username, append(repos, repo)); err != nil {
 		slog.Error("Failed to save user repos", "user", user.Username, "error", err)
-		if rmErr := os.RemoveAll(path); rmErr != nil {
-			slog.Error("Failed to remove unsaved user repo clone", "path", path, "error", rmErr)
-		}
+		s.removeUserRepoClones(user.Username, data.AppRepoList{repo}, nil)
 		s.flashAndRedirect(w, r, "Failed to add repository.", userReposSettingsURL, http.StatusSeeOther)
 		return
 	}
@@ -206,7 +244,7 @@ func (s *Server) handleRefreshUserRepoByID(w http.ResponseWriter, r *http.Reques
 		http.NotFound(w, r)
 		return
 	}
-	if err := s.syncUserRepo(user.Username, repo); err != nil {
+	if err := s.syncUserRepo(context.WithoutCancel(r.Context()), user.Username, repo); err != nil {
 		slog.Error("Failed to refresh user repo", "user", user.Username, "repo", id, "error", err)
 		s.flashAndRedirect(w, r, "Failed to refresh user repository. Check server logs.", userReposSettingsURL, http.StatusSeeOther)
 		return
@@ -229,7 +267,8 @@ func (s *Server) handleDeleteUserRepo(w http.ResponseWriter, r *http.Request) {
 		s.flashAndRedirect(w, r, "Failed to remove user repository. Check server logs.", userReposSettingsURL, http.StatusSeeOther)
 		return
 	}
-	if _, ok := repos.Find(id); !ok {
+	repo, ok := repos.Find(id)
+	if !ok {
 		http.NotFound(w, r)
 		return
 	}
@@ -239,11 +278,9 @@ func (s *Server) handleDeleteUserRepo(w http.ResponseWriter, r *http.Request) {
 		s.flashAndRedirect(w, r, "Failed to remove user repository. Check server logs.", userReposSettingsURL, http.StatusSeeOther)
 		return
 	}
-	if err := os.RemoveAll(s.userRepoPath(user.Username, id)); err != nil {
-		// The repo is already gone from the list; a leftover clone only
-		// keeps its apps listed until it is removed by hand.
-		slog.Error("Failed to remove user repo directory", "user", user.Username, "repo", id, "error", err)
-	}
+	// The repo is gone from the list, so its apps are no longer listed even
+	// if removing the clone fails.
+	s.removeUserRepoClones(user.Username, data.AppRepoList{repo}, nil)
 	s.flashAndRedirect(w, r, "Repository removed.", userReposSettingsURL, http.StatusSeeOther)
 }
 
@@ -258,45 +295,56 @@ func (s *Server) handleSetUserRepo(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Custom apps are disabled on this server", http.StatusForbidden)
 		return
 	}
+	if repoURL != "" {
+		if err := s.checkRepoURL(repoURL); err != nil {
+			s.flashAndRedirect(w, r, "Repository URL must be a remote https, http, ssh or git URL.", userReposSettingsURL, http.StatusSeeOther)
+			return
+		}
+	}
 
 	defer s.lockUserRepos(user.Username)()
 
-	repos, err := s.loadUserRepos(r.Context(), user.Username)
+	old, err := s.loadUserRepos(r.Context(), user.Username)
 	if err != nil {
 		slog.Error("Failed to load user repos", "user", user.Username, "error", err)
 		s.flashAndRedirect(w, r, "Failed to update repository URL.", userReposSettingsURL, http.StatusSeeOther)
 		return
 	}
-	repos = slices.DeleteFunc(repos, func(r data.AppRepo) bool { return r.ID == data.LegacyAppRepoID })
+	repos := slices.DeleteFunc(slices.Clone(old), func(r data.AppRepo) bool { return r.ID == data.LegacyAppRepoID })
+	ctx := context.WithoutCancel(r.Context())
 	if repoURL != "" {
 		if slices.ContainsFunc(repos, func(r data.AppRepo) bool { return r.URL == repoURL }) {
 			s.flashAndRedirect(w, r, "This repository has already been added.", userReposSettingsURL, http.StatusSeeOther)
 			return
 		}
-		repos = append(data.AppRepoList{{ID: data.LegacyAppRepoID, URL: repoURL}}, repos...)
+		if limit := s.Config.MaxUserAppRepos; limit > 0 && len(repos) >= limit {
+			s.flashAndRedirect(w, r, "You have reached the maximum number of repositories.", userReposSettingsURL, http.StatusSeeOther)
+			return
+		}
+		legacy := data.AppRepo{ID: data.LegacyAppRepoID, URL: repoURL}
+		// EnsureRepo re-clones into a temporary directory when the URL
+		// changes, so a failure leaves the previous clone in place.
+		if err := s.syncUserRepo(ctx, user.Username, legacy); err != nil {
+			slog.Error("Failed to sync user repo", "user", user.Username, "error", err)
+			s.flashAndRedirect(w, r, "Failed to sync user repository. Check server logs.", userReposSettingsURL, http.StatusSeeOther)
+			return
+		}
+		repos = append(data.AppRepoList{legacy}, repos...)
 	}
-	if err := s.saveUserRepos(r.Context(), user.Username, repos); err != nil {
-		slog.Error("Failed to update user repo URL", "error", err)
+	if err := s.saveUserRepos(ctx, user.Username, repos); err != nil {
+		slog.Error("Failed to update user repo URL", "user", user.Username, "error", err)
 		s.flashAndRedirect(w, r, "Failed to update repository URL.", userReposSettingsURL, http.StatusSeeOther)
 		return
 	}
-
-	if repoURL == "" {
-		if err := os.RemoveAll(s.userRepoPath(user.Username, data.LegacyAppRepoID)); err != nil {
-			slog.Error("Failed to remove user repo directory", "error", err)
-			s.flashAndRedirect(w, r, "Failed to remove user repository. Check server logs.", userReposSettingsURL, http.StatusSeeOther)
-			return
-		}
-	} else if err := s.syncUserRepo(user.Username, data.AppRepo{ID: data.LegacyAppRepoID, URL: repoURL}); err != nil {
-		slog.Error("Failed to sync user repo", "error", err)
-		s.flashAndRedirect(w, r, "Failed to sync user repository. Check server logs.", userReposSettingsURL, http.StatusSeeOther)
-		return
-	}
+	s.removeUserRepoClones(user.Username, old, repos)
 
 	s.flashAndRedirect(w, r, "User repository updated successfully.", userReposSettingsURL, http.StatusSeeOther)
 }
 
-// handleRefreshUserRepo pulls all of the user's repos.
+// handleRefreshUserRepo is the refresh of earlier versions, kept for existing
+// clients: it pulls the repo with LegacyAppRepoID, if the user has one.
+// Refreshing every repo in one request could outlast the server's write
+// timeout; the settings page refreshes repos one at a time.
 func (s *Server) handleRefreshUserRepo(w http.ResponseWriter, r *http.Request) {
 	user := GetUser(r)
 
@@ -308,16 +356,12 @@ func (s *Server) handleRefreshUserRepo(w http.ResponseWriter, r *http.Request) {
 		s.flashAndRedirect(w, r, "Failed to refresh user repository. Check server logs.", userReposSettingsURL, http.StatusSeeOther)
 		return
 	}
-	failed := false
-	for _, repo := range repos {
-		if err := s.syncUserRepo(user.Username, repo); err != nil {
+	if repo, ok := repos.Find(data.LegacyAppRepoID); ok {
+		if err := s.syncUserRepo(context.WithoutCancel(r.Context()), user.Username, repo); err != nil {
 			slog.Error("Failed to refresh user repo", "user", user.Username, "repo", repo.ID, "error", err)
-			failed = true
+			s.flashAndRedirect(w, r, "Failed to refresh user repository. Check server logs.", userReposSettingsURL, http.StatusSeeOther)
+			return
 		}
-	}
-	if failed {
-		s.flashAndRedirect(w, r, "Failed to refresh user repository. Check server logs.", userReposSettingsURL, http.StatusSeeOther)
-		return
 	}
 	s.flashAndRedirect(w, r, "User repository refreshed successfully.", userReposSettingsURL, http.StatusSeeOther)
 }
@@ -325,17 +369,14 @@ func (s *Server) handleRefreshUserRepo(w http.ResponseWriter, r *http.Request) {
 // refreshAllCustomAppsRepos re-pulls every custom apps repo of every user
 // allowed custom apps. A failure is logged and does not stop the others.
 func (s *Server) refreshAllCustomAppsRepos() {
-	users, err := gorm.G[data.User](s.DB).Find(context.Background())
+	users, err := gorm.G[data.User](s.DB).Select("username", "app_repo_url", "app_repos", "is_admin").Find(context.Background())
 	if err != nil {
 		slog.Error("Failed to list users for custom apps refresh", "error", err)
 		return
 	}
 
 	for _, user := range users {
-		if !s.customAppsAllowed(&user) {
-			continue
-		}
-		if len(user.CustomAppRepos()) == 0 {
+		if len(user.CustomAppRepos()) == 0 || !s.customAppsAllowed(&user) {
 			continue
 		}
 		func() {
@@ -347,10 +388,18 @@ func (s *Server) refreshAllCustomAppsRepos() {
 				return
 			}
 			for _, repo := range repos {
-				if err := s.syncUserRepo(user.Username, repo); err != nil {
+				if err := s.syncUserRepo(context.Background(), user.Username, repo); err != nil {
 					slog.Error("Scheduled refresh of custom apps repo failed", "user", user.Username, "repo", repo.ID, "error", err)
 				}
 			}
 		}()
 	}
+}
+
+// checkRepoURL validates a custom apps repo URL; see data.ValidateAppRepoURL.
+func (s *Server) checkRepoURL(repoURL string) error {
+	if s.checkRepoURLHook != nil {
+		return s.checkRepoURLHook(repoURL)
+	}
+	return data.ValidateAppRepoURL(repoURL)
 }

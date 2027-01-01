@@ -530,12 +530,10 @@ func (s *Server) handlePushApp(w http.ResponseWriter, r *http.Request) {
 
 		// 2. Check User Apps
 		if appPath == "" && user != nil {
-			userApps := apps.ListUserApps(s.DataDir, user.Username)
-			for _, app := range userApps {
-				if app.ID == dataReq.AppID { // AppID for user apps is folder name
-					appPath, appOwner = app.Path, user.Username
-					break
-				}
+			// AppID for user apps is the folder name, or "<folder>@<repoID>".
+			userApps := apps.ListUserApps(s.DataDir, user.Username, user.CustomAppRepos().IDs())
+			if app, ok := apps.FindUserApp(userApps, dataReq.AppID); ok {
+				appPath, appOwner = app.Path, user.Username
 			}
 		}
 

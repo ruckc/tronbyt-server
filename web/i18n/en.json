@@ -2824,5 +2824,8 @@
   },
   "Repository removed.": {
     "other": "Repository removed."
+  },
+  "Repository URL must be a remote https, http, ssh or git URL.": {
+    "other": "Repository URL must be a remote https, http, ssh or git URL."
   }
 }

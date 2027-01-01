@@ -321,6 +321,8 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 	}
 	// Only remove the directory when the stored username is a single path component.
 	if isSinglePathComponent(targetUsername) {
+		// Wait for any clone into this directory to finish first.
+		defer s.lockUserRepos(targetUsername)()
 		userAppsDir := filepath.Join(s.DataDir, "users", targetUsername)
 		if err := os.RemoveAll(userAppsDir); err != nil {
 			slog.Error("Failed to remove user apps directory", "username", targetUsername, "error", err)
@@ -535,12 +537,27 @@ func (s *Server) handleImportUserConfig(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
-	// Repo IDs name directories on disk, so never trust them from a file.
-	if err := importedUser.CustomAppRepos().Validate(); err != nil {
+	// Repo IDs name directories on disk and URLs are cloned with the server's
+	// access, so never trust either from a file.
+	importedRepos := importedUser.CustomAppRepos()
+	if err := importedRepos.Validate(); err != nil {
 		slog.Error("Imported user has invalid custom apps repos", "error", err)
 		s.flashAndRedirect(w, r, "Invalid JSON file or unsupported format.", "/settings/admin", http.StatusSeeOther)
 		return
 	}
+	for _, repo := range importedRepos {
+		if err := s.checkRepoURL(repo.URL); err != nil {
+			slog.Error("Imported user has an invalid custom apps repo URL", "repo", repo.ID, "error", err)
+			s.flashAndRedirect(w, r, "Invalid JSON file or unsupported format.", "/settings/admin", http.StatusSeeOther)
+			return
+		}
+	}
+	if importedRepos == nil {
+		importedRepos = data.AppRepoList{}
+	}
+
+	// Hold the repo lock until the old clones are pruned below.
+	defer s.lockUserRepos(userContext.Username)()
 	for _, dev := range importedUser.Devices {
 		// Device IDs name files and directories, so they must be a single path component.
 		if !isSinglePathComponent(dev.ID) || strings.ContainsRune(dev.ID, 0) {
@@ -571,12 +588,13 @@ func (s *Server) handleImportUserConfig(w http.ResponseWriter, r *http.Request) 
 	currentUser.Email = importedUser.Email
 	currentUser.ThemePreference = importedUser.ThemePreference
 	currentUser.SystemRepoURL = importedUser.SystemRepoURL
+	oldRepos := currentUser.CustomAppRepos()
+	newRepos := oldRepos
 	if s.customAppsAllowed(&currentUser) {
-		currentUser.AppRepoURL = importedUser.AppRepoURL
-		currentUser.AppRepos = importedUser.AppRepos
-		if currentUser.AppRepos == nil {
-			currentUser.AppRepos = data.AppRepoList{}
-		}
+		// Store the list in its current form, with a legacy AppRepoURL moved in.
+		newRepos = importedRepos
+		currentUser.AppRepoURL = ""
+		currentUser.AppRepos = importedRepos
 	}
 	if importedUser.APIKey != "" {
 		currentUser.APIKey = importedUser.APIKey
@@ -638,6 +656,11 @@ func (s *Server) handleImportUserConfig(w http.ResponseWriter, r *http.Request) 
 		s.flashAndRedirect(w, r, "Import failed. Check server logs.", "/settings/admin", http.StatusSeeOther)
 		return
 	}
+
+	// Drop clones the new list no longer has, or has under a different URL,
+	// so no directory serves code other than what its repo's URL says.
+	// Imported repos are cloned on their next refresh.
+	s.removeUserRepoClones(currentUser.Username, oldRepos, newRepos)
 
 	s.flashAndRedirect(w, r, "Configuration imported successfully.", "/settings/admin", http.StatusSeeOther)
 }

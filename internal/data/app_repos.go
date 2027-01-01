@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"slices"
+	"strings"
 )
 
 // LegacyAppRepoID is the ID of the repo that was configured before users could
@@ -66,10 +68,12 @@ func (l *AppRepoList) Scan(value any) error {
 	return json.Unmarshal(b, l)
 }
 
-// Validate checks that every ID is well formed and that IDs and URLs are unique.
+// Validate checks that every ID is well formed and unique and that every repo
+// has a URL. It checks neither URL schemes (see ValidateAppRepoURL) nor
+// duplicate URLs, so a list holding a URL stored by an earlier version can
+// still be saved, for example to delete that repo.
 func (l AppRepoList) Validate() error {
 	ids := make(map[string]bool, len(l))
-	urls := make(map[string]bool, len(l))
 	for _, r := range l {
 		if !ValidAppRepoID(r.ID) {
 			return fmt.Errorf("invalid repo id %q", r.ID)
@@ -80,24 +84,70 @@ func (l AppRepoList) Validate() error {
 		if ids[r.ID] {
 			return fmt.Errorf("duplicate repo id %q", r.ID)
 		}
-		if urls[r.URL] {
-			return fmt.Errorf("duplicate repo URL %q", r.URL)
-		}
 		ids[r.ID] = true
-		urls[r.URL] = true
 	}
 	return nil
 }
 
 // CustomAppRepos returns the user's custom apps repos in display order,
-// including a not yet moved AppRepoURL as the repo with LegacyAppRepoID.
-// The result is a copy the caller may modify.
+// including AppRepoURL as the repo with LegacyAppRepoID. Once the list has
+// been saved only an earlier version writes AppRepoURL (after a rollback), so
+// when both are set AppRepoURL wins: it is what that version last cloned into
+// the legacy repo's directory. The result is a copy the caller may modify.
 func (u *User) CustomAppRepos() AppRepoList {
 	repos := slices.Clone(u.AppRepos)
-	if u.AppRepoURL != "" && !slices.ContainsFunc(repos, func(r AppRepo) bool { return r.ID == LegacyAppRepoID }) {
-		repos = append(AppRepoList{{ID: LegacyAppRepoID, URL: u.AppRepoURL}}, repos...)
+	if u.AppRepoURL == "" {
+		return repos
 	}
-	return repos
+	if i := slices.IndexFunc(repos, func(r AppRepo) bool { return r.ID == LegacyAppRepoID }); i >= 0 {
+		repos[i].URL = u.AppRepoURL
+		return repos
+	}
+	return append(AppRepoList{{ID: LegacyAppRepoID, URL: u.AppRepoURL}}, repos...)
+}
+
+// IDs returns the repo IDs in list order.
+func (l AppRepoList) IDs() []string {
+	ids := make([]string, len(l))
+	for i, r := range l {
+		ids[i] = r.ID
+	}
+	return ids
+}
+
+// ValidateAppRepoURL checks that a custom apps repo URL names a remote host over
+// https, http, ssh or git (including scp-like "user@host:path"), with an
+// optional "#branch" suffix. Local paths, file:// and other transports such as
+// ext:: are refused: the server clones with its own file access, so such a URL
+// would let a user copy other users' clones and data. This doesn't stop a URL
+// from naming an internal host; PIXLET_HTTP_BLOCK_PRIVATE_IPS doesn't cover git.
+func ValidateAppRepoURL(raw string) error {
+	base, branch, _ := strings.Cut(raw, "#")
+	if base == "" || strings.ContainsAny(raw, " \t\r\n") || strings.HasPrefix(branch, "-") {
+		return fmt.Errorf("invalid repository URL %q", raw)
+	}
+	if scheme, _, ok := strings.Cut(base, "://"); ok {
+		switch strings.ToLower(scheme) {
+		case "https", "http", "ssh", "git":
+		default:
+			return fmt.Errorf("repository URL %q must be a remote https, http, ssh or git URL", raw)
+		}
+		u, err := url.Parse(base)
+		if err != nil || u.Hostname() == "" || strings.HasPrefix(u.Hostname(), "-") {
+			return fmt.Errorf("invalid repository URL %q", raw)
+		}
+		return nil
+	}
+	// scp-like syntax: [user@]host:path. A host with a slash is a local path,
+	// and a one-letter host is a Windows drive.
+	host, path, ok := strings.Cut(base, ":")
+	if at := strings.LastIndex(host, "@"); at >= 0 {
+		host = host[at+1:]
+	}
+	if !ok || path == "" || strings.HasPrefix(path, ":") || len(host) < 2 || strings.ContainsAny(host, `/\`) || strings.HasPrefix(host, "-") {
+		return fmt.Errorf("repository URL %q must be a remote https, http, ssh or git URL", raw)
+	}
+	return nil
 }
 
 // Find returns the repo with the given ID.

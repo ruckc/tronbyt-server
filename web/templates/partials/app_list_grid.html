@@ -156,7 +156,7 @@
 </div>
 <p class="app-item-meta">{{ .App.BrokenReason }}</p>
 {{ end }}
-{{ if .IsCustom }}
+{{ if and .IsCustom (not .App.RepoID) }}
 <a href="/devices/{{ .DeviceID }}/uploads/{{ .App.ID }}/delete"
    class="delete-upload-btn"
    onclick="event.stopPropagation(); return confirm('{{ t .Localizer "Delete this uploaded app?" }}');">

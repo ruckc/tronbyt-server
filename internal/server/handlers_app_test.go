@@ -633,7 +633,7 @@ func TestHandleCommunityAppInstallRejectsUnknownDevice(t *testing.T) {
 func TestHandleAddAppGet_CustomAppFilters(t *testing.T) {
 	s := newTestServer(t)
 
-	user := data.User{Username: "testuser"}
+	user := data.User{Username: "testuser", AppRepoURL: "https://example.com/apps.git"}
 	s.DB.Create(&user)
 	device := data.Device{ID: "testdevice", Username: "testuser"}
 	s.DB.Create(&device)
