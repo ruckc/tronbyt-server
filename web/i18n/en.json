@@ -2779,5 +2779,50 @@
   },
   "Create Device": {
     "other": "Create Device"
+  },
+  "Custom Apps Repositories": {
+    "other": "Custom Apps Repositories"
+  },
+  "Optional personal app sources.": {
+    "other": "Optional personal app sources."
+  },
+  "Not downloaded. Refresh to retry.": {
+    "other": "Not downloaded. Refresh to retry."
+  },
+  "Remove this repository? This deletes its download and breaks any apps installed from it.": {
+    "other": "Remove this repository? This deletes its download and breaks any apps installed from it."
+  },
+  "Add Repository": {
+    "other": "Add Repository"
+  },
+  "Adding...": {
+    "other": "Adding..."
+  },
+  "Add": {
+    "other": "Add"
+  },
+  "Apps are listed from every repository. When two have an app with the same name, the later one is shown as name@repository.": {
+    "other": "Apps are listed from every repository. When two have an app with the same name, the later one is shown as name@repository."
+  },
+  "Repository URL is required.": {
+    "other": "Repository URL is required."
+  },
+  "This repository has already been added.": {
+    "other": "This repository has already been added."
+  },
+  "You have reached the maximum number of repositories.": {
+    "other": "You have reached the maximum number of repositories."
+  },
+  "Failed to clone repository. Check the URL and server logs.": {
+    "other": "Failed to clone repository. Check the URL and server logs."
+  },
+  "Failed to add repository.": {
+    "other": "Failed to add repository."
+  },
+  "Repository added.": {
+    "other": "Repository added."
+  },
+  "Repository removed.": {
+    "other": "Repository removed."
   }
 }

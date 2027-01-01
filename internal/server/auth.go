@@ -53,16 +53,7 @@ func (s *Server) getSettingsContentData(user *data.User) TemplateData {
 		}
 	}
 
-	var userRepoInfo *gitutils.RepoInfo
-	if user.AppRepoURL != "" {
-		path := filepath.Join(s.DataDir, "users", user.Username, "repo")
-		info, err := gitutils.GetRepoInfo(path, user.AppRepoURL)
-		if err != nil {
-			slog.Error("Failed to get user repo info", "error", err)
-		} else {
-			userRepoInfo = info
-		}
-	}
+	userRepos := s.userRepoViews(user)
 
 	screenyURL := s.Config.ScreenyStudioURL
 	screenyFilter := s.Config.ScreenyScaleFilter
@@ -128,7 +119,7 @@ func (s *Server) getSettingsContentData(user *data.User) TemplateData {
 		User:                  user,
 		FirmwareVersion:       firmwareVersion,
 		SystemRepoInfo:        systemRepoInfo,
-		UserRepoInfo:          userRepoInfo,
+		UserRepos:             userRepos,
 		GlobalSystemRepoURL:   s.Config.SystemAppsRepo,
 		SystemAppsAutoRefresh: s.isSystemAppsAutoRefreshEnabled(),
 		ScreenyStudioURL:      screenyURL,

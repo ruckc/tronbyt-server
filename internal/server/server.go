@@ -68,6 +68,8 @@ type Server struct {
 	metrics           *appMetrics
 	OIDCProvider      *OIDCProvider
 
+	userRepoLocks sync.Map // username -> *sync.Mutex, see lockUserRepos
+
 	systemAppsCache                      []apps.AppMetadata
 	systemAppsCacheMutex                 sync.RWMutex
 	systemAppsCommit                     string    // HEAD of the system apps repo; guarded by systemAppsCacheMutex
@@ -515,6 +517,9 @@ func (s *Server) routes() {
 	s.Router.HandleFunc("POST /set_theme_preference", s.RequireLogin(s.handleSetThemePreference))
 	s.Router.HandleFunc("POST /set_user_repo", s.RequireLogin(s.handleSetUserRepo))
 	s.Router.HandleFunc("POST /refresh_user_repo", s.RequireLogin(s.RequireCustomAppsAllowed(s.handleRefreshUserRepo)))
+	s.Router.HandleFunc("POST /settings/repos", s.RequireLogin(s.RequireCustomAppsAllowed(s.handleAddUserRepo)))
+	s.Router.HandleFunc("POST /settings/repos/{id}/refresh", s.RequireLogin(s.RequireCustomAppsAllowed(s.handleRefreshUserRepoByID)))
+	s.Router.HandleFunc("POST /settings/repos/{id}/delete", s.RequireLogin(s.handleDeleteUserRepo))
 
 	s.Router.HandleFunc("GET /export_user_config", s.RequireLogin(s.handleExportUserConfig))
 	s.Router.HandleFunc("POST /import_user_config", s.RequireLogin(s.handleImportUserConfig))

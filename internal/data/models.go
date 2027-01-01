@@ -615,8 +615,12 @@ type User struct {
 	APIKey          string          `gorm:"uniqueIndex"      json:"api_key"`
 	ThemePreference ThemePreference `gorm:"default:'system'" json:"theme_preference"`
 	SystemRepoURL   string          `json:"system_repo_url"`
-	AppRepoURL      string          `json:"app_repo_url"`
-	AddAppsToTop    bool            `gorm:"default:false"    json:"add_apps_to_top"`
+	// AppRepoURL is the single custom apps repo of earlier versions. It is read
+	// as the repo with ID LegacyAppRepoID until the user next changes their
+	// repos, which moves it into AppRepos and clears it. Use CustomAppRepos.
+	AppRepoURL   string      `json:"app_repo_url"`
+	AppRepos     AppRepoList `gorm:"type:text"        json:"app_repos"`
+	AddAppsToTop bool        `gorm:"default:false"    json:"add_apps_to_top"`
 
 	Devices        []Device             `gorm:"foreignKey:Username;references:Username" json:"devices"`
 	Credentials    []WebAuthnCredential `gorm:"foreignKey:UserID;references:Username"   json:"credentials"`

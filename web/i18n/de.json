@@ -2776,5 +2776,50 @@
   },
   "Create Device": {
     "other": "Gerät anlegen"
+  },
+  "Custom Apps Repositories": {
+    "other": "Benutzerdefinierte App-Repositories"
+  },
+  "Optional personal app sources.": {
+    "other": "Optionale persönliche App-Quellen."
+  },
+  "Not downloaded. Refresh to retry.": {
+    "other": "Nicht heruntergeladen. Zum erneuten Versuch aktualisieren."
+  },
+  "Remove this repository? This deletes its download and breaks any apps installed from it.": {
+    "other": "Dieses Repository entfernen? Der Download wird gelöscht und daraus installierte Apps funktionieren nicht mehr."
+  },
+  "Add Repository": {
+    "other": "Repository hinzufügen"
+  },
+  "Adding...": {
+    "other": "Wird hinzugefügt..."
+  },
+  "Add": {
+    "other": "Hinzufügen"
+  },
+  "Apps are listed from every repository. When two have an app with the same name, the later one is shown as name@repository.": {
+    "other": "Apps werden aus allen Repositories aufgelistet. Haben zwei eine App mit demselben Namen, wird die spätere als name@repository angezeigt."
+  },
+  "Repository URL is required.": {
+    "other": "Repository-URL ist erforderlich."
+  },
+  "This repository has already been added.": {
+    "other": "Dieses Repository wurde bereits hinzugefügt."
+  },
+  "You have reached the maximum number of repositories.": {
+    "other": "Die maximale Anzahl an Repositories ist erreicht."
+  },
+  "Failed to clone repository. Check the URL and server logs.": {
+    "other": "Repository konnte nicht geklont werden. URL und Server-Logs prüfen."
+  },
+  "Failed to add repository.": {
+    "other": "Repository konnte nicht hinzugefügt werden."
+  },
+  "Repository added.": {
+    "other": "Repository hinzugefügt."
+  },
+  "Repository removed.": {
+    "other": "Repository entfernt."
   }
 }

@@ -130,6 +130,7 @@ type TemplateData struct {
 	// Repo Info for Admin/User Settings
 	SystemRepoInfo        *gitutils.RepoInfo
 	UserRepoInfo          *gitutils.RepoInfo
+	UserRepos             []userRepoView // custom apps repos on the settings page
 	GlobalSystemRepoURL   string
 	SystemAppsAutoRefresh bool
 

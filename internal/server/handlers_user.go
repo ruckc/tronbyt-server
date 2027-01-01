@@ -446,54 +446,6 @@ func (s *Server) handleSetThemePreference(w http.ResponseWriter, r *http.Request
 	}
 }
 
-func (s *Server) handleSetUserRepo(w http.ResponseWriter, r *http.Request) {
-	user := GetUser(r)
-
-	repoURL := r.FormValue("app_repo_url")
-	// Removing an existing repo is still allowed so users can clean up.
-	if repoURL != "" && !s.customAppsAllowed(user) {
-		http.Error(w, "Custom apps are disabled on this server", http.StatusForbidden)
-		return
-	}
-	if _, err := gorm.G[data.User](s.DB).Where("username = ?", user.Username).Update(r.Context(), "app_repo_url", repoURL); err != nil {
-		slog.Error("Failed to update user repo URL", "error", err)
-		s.flashAndRedirect(w, r, "Failed to update repository URL.", "/settings/content", http.StatusSeeOther)
-		return
-	}
-
-	appsPath := filepath.Join(s.DataDir, "users", user.Username, "repo")
-	if repoURL == "" {
-		if err := os.RemoveAll(appsPath); err != nil {
-			slog.Error("Failed to remove user repo directory", "error", err)
-			s.flashAndRedirect(w, r, "Failed to remove user repository. Check server logs.", "/settings/content", http.StatusSeeOther)
-			return
-		}
-	} else {
-		if err := gitutils.EnsureRepo(appsPath, repoURL, s.Config.GitHubToken, true, s.Config.MaxRepoSize()); err != nil {
-			slog.Error("Failed to sync user repo", "error", err)
-			s.flashAndRedirect(w, r, "Failed to sync user repository. Check server logs.", "/settings/content", http.StatusSeeOther)
-			return
-		}
-	}
-
-	s.flashAndRedirect(w, r, "User repository updated successfully.", "/settings/content", http.StatusSeeOther)
-}
-
-func (s *Server) handleRefreshUserRepo(w http.ResponseWriter, r *http.Request) {
-	user := GetUser(r)
-
-	if user.AppRepoURL != "" {
-		appsPath := filepath.Join(s.DataDir, "users", user.Username, "repo")
-		if err := gitutils.EnsureRepo(appsPath, user.AppRepoURL, s.Config.GitHubToken, true, s.Config.MaxRepoSize()); err != nil {
-			slog.Error("Failed to refresh user repo", "error", err)
-			s.flashAndRedirect(w, r, "Failed to refresh user repository. Check server logs.", "/settings/content", http.StatusSeeOther)
-			return
-		}
-	}
-
-	s.flashAndRedirect(w, r, "User repository refreshed successfully.", "/settings/content", http.StatusSeeOther)
-}
-
 // autoRefreshCustomAppsRepos periodically re-pulls every user's custom apps
 // repo, mirroring autoRefreshSystemRepo for the per-user equivalent.
 func (s *Server) autoRefreshCustomAppsRepos() {
@@ -512,27 +464,6 @@ func (s *Server) autoRefreshCustomAppsRepos() {
 		}
 		slog.Info("Performing scheduled custom apps refresh")
 		s.refreshAllCustomAppsRepos()
-	}
-}
-
-// refreshAllCustomAppsRepos re-pulls the custom apps repo for every user that
-// has one configured. A failure for one user is logged and does not stop the
-// others from refreshing.
-func (s *Server) refreshAllCustomAppsRepos() {
-	users, err := gorm.G[data.User](s.DB).Where("app_repo_url <> ?", "").Find(context.Background())
-	if err != nil {
-		slog.Error("Failed to list users with custom apps repos", "error", err)
-		return
-	}
-
-	for _, user := range users {
-		if !s.customAppsAllowed(&user) {
-			continue
-		}
-		appsPath := filepath.Join(s.DataDir, "users", user.Username, "repo")
-		if err := gitutils.EnsureRepo(appsPath, user.AppRepoURL, s.Config.GitHubToken, true, s.Config.MaxRepoSize()); err != nil {
-			slog.Error("Scheduled refresh of custom apps repo failed", "user", user.Username, "error", err)
-		}
 	}
 }
 
@@ -604,6 +535,12 @@ func (s *Server) handleImportUserConfig(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
+	// Repo IDs name directories on disk, so never trust them from a file.
+	if err := importedUser.CustomAppRepos().Validate(); err != nil {
+		slog.Error("Imported user has invalid custom apps repos", "error", err)
+		s.flashAndRedirect(w, r, "Invalid JSON file or unsupported format.", "/settings/admin", http.StatusSeeOther)
+		return
+	}
 	for _, dev := range importedUser.Devices {
 		// Device IDs name files and directories, so they must be a single path component.
 		if !isSinglePathComponent(dev.ID) || strings.ContainsRune(dev.ID, 0) {
@@ -636,6 +573,10 @@ func (s *Server) handleImportUserConfig(w http.ResponseWriter, r *http.Request) 
 	currentUser.SystemRepoURL = importedUser.SystemRepoURL
 	if s.customAppsAllowed(&currentUser) {
 		currentUser.AppRepoURL = importedUser.AppRepoURL
+		currentUser.AppRepos = importedUser.AppRepos
+		if currentUser.AppRepos == nil {
+			currentUser.AppRepos = data.AppRepoList{}
+		}
 	}
 	if importedUser.APIKey != "" {
 		currentUser.APIKey = importedUser.APIKey
@@ -673,7 +614,7 @@ func (s *Server) handleImportUserConfig(w http.ResponseWriter, r *http.Request) 
 		}
 
 		if _, err := gorm.G[data.User](tx).Where("username = ?", currentUser.Username).
-			Select("Email", "APIKey", "ThemePreference", "SystemRepoURL", "AppRepoURL").
+			Select("Email", "APIKey", "ThemePreference", "SystemRepoURL", "AppRepoURL", "AppRepos").
 			Updates(r.Context(), currentUser); err != nil {
 			return err
 		}

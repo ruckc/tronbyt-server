@@ -39,6 +39,7 @@ type AppMetadata struct {
 	Manifest
 
 	// Fields populated by logic
+	RepoID        string // custom apps repo the app comes from; empty for system and uploaded apps
 	InstallCount  *int64 // nil when no count is known
 	Path          string
 	IsInstalled   bool
@@ -193,6 +194,27 @@ func scanSystemApps(dataDir string) ([]AppMetadata, error) {
 	return apps, nil
 }
 
+// legacyRepoID must match data.LegacyAppRepoID; apps doesn't import data.
+const legacyRepoID = "repo"
+
+// UserRepoDir returns the directory, relative to the user's directory, that a
+// custom apps repo with the given ID is cloned into. The repo configured before
+// users could have several keeps its original location.
+func UserRepoDir(repoID string) string {
+	if repoID == legacyRepoID {
+		return legacyRepoID
+	}
+	return filepath.Join("repos", repoID)
+}
+
+// ListUserApps lists a user's uploaded apps followed by the apps of each of
+// their cloned custom apps repos (the legacy repo first, then users/<name>/repos/*
+// by directory name).
+//
+// App IDs are the app's directory name, which existing installations, the
+// preview route and the push API's appID refer to. When a repo app has the same
+// directory name as an app listed before it, its ID becomes "<name>@<repoID>"
+// so that every ID resolves to exactly one app.
 func ListUserApps(dataDir, username string) []AppMetadata {
 	var allApps []AppMetadata
 
@@ -206,14 +228,67 @@ func ListUserApps(dataDir, username string) []AppMetadata {
 	}
 
 	// 2. Repo Apps
-	repoApps, err := scanUserAppsDir(dataDir, username, filepath.Join("repo", "apps"), "Git Repository app")
-	if err != nil {
-		slog.Warn("Failed to list user repo apps", "error", err)
-	} else {
+	seen := make(map[string]bool, len(allApps))
+	for _, a := range allApps {
+		seen[a.ID] = true
+	}
+	for _, repoID := range userRepoIDs(dataDir, username) {
+		repoApps, err := scanUserAppsDir(dataDir, username, filepath.Join(UserRepoDir(repoID), "apps"), "Git Repository app")
+		if err != nil {
+			slog.Warn("Failed to list user repo apps", "repo", repoID, "error", err)
+			continue
+		}
+		for i := range repoApps {
+			repoApps[i].RepoID = repoID
+			if seen[repoApps[i].ID] {
+				repoApps[i].ID += "@" + repoID
+			}
+			seen[repoApps[i].ID] = true
+		}
 		allApps = append(allApps, repoApps...)
 	}
 
 	return allApps
+}
+
+// userRepoIDs returns the IDs of the user's cloned repos, found on disk: the
+// legacy repo if present, then each directory under repos/ in name order.
+// Directories whose name isn't a valid repo ID are skipped.
+func userRepoIDs(dataDir, username string) []string {
+	userDir := filepath.Join(dataDir, "users", username)
+	var ids []string
+	if info, err := os.Lstat(filepath.Join(userDir, legacyRepoID)); err == nil && info.IsDir() {
+		ids = append(ids, legacyRepoID)
+	}
+	entries, err := os.ReadDir(filepath.Join(userDir, "repos"))
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			slog.Warn("Failed to list user repos", "user", username, "error", err)
+		}
+		return ids
+	}
+	for _, e := range entries { // os.ReadDir sorts by name
+		if e.IsDir() && validRepoDirName(e.Name()) {
+			ids = append(ids, e.Name())
+		}
+	}
+	return ids
+}
+
+// validRepoDirName mirrors data.ValidAppRepoID.
+func validRepoDirName(name string) bool {
+	if name == "" || len(name) > 63 || name == legacyRepoID {
+		return false
+	}
+	for i, c := range name {
+		switch {
+		case c >= 'a' && c <= 'z', c >= '0' && c <= '9':
+		case c == '-' && i > 0:
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func scanUserAppsDir(dataDir, username, subDir, defaultSummary string) ([]AppMetadata, error) {

@@ -53,6 +53,8 @@ func TestBlockCustomAppsRejectsUploadsAndRepos(t *testing.T) {
 		{"upload post", http.MethodPost, "/devices/testdevice/uploadapp", url.Values{}},
 		{"set repo", http.MethodPost, "/set_user_repo", url.Values{"app_repo_url": {"https://example.com/apps.git"}}},
 		{"refresh repo", http.MethodPost, "/refresh_user_repo", url.Values{}},
+		{"add repo", http.MethodPost, "/settings/repos", url.Values{"url": {"https://example.com/apps.git"}}},
+		{"refresh one repo", http.MethodPost, "/settings/repos/repo/refresh", url.Values{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

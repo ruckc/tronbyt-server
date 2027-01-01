@@ -22,6 +22,7 @@ type Settings struct {
 	SystemAppsRepo         string `env:"SYSTEM_APPS_REPO"         envDefault:"https://github.com/tronbyt/apps.git"`
 	AppsViewerURL          string `env:"APPS_VIEWER_URL"          envDefault:"https://apps.tronbyt.com/"`
 	MaxRepoSizeMB          int64  `env:"MAX_REPO_SIZE_MB"         envDefault:"750"`
+	MaxUserAppRepos        int    `env:"MAX_USER_APP_REPOS"       envDefault:"10"` // custom apps repos per user; 0 = unlimited
 	CustomAppsAutoRefresh  bool   `env:"CUSTOM_APPS_AUTO_REFRESH"`
 	BlockCustomApps        bool   `env:"BLOCK_CUSTOM_APPS"`
 	GitHubToken            string `env:"GITHUB_TOKEN"`
