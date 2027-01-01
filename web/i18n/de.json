@@ -2776,5 +2776,98 @@
   },
   "Create Device": {
     "other": "Gerät anlegen"
+  },
+  "App Sources": {
+    "other": "App-Quellen"
+  },
+  "Where your apps come from. The add-app page lists them in this order, and a bare app ID resolves to the first source that has it.": {
+    "other": "Woher Ihre Apps kommen. Die Seite „App hinzufügen“ zeigt sie in dieser Reihenfolge, und eine App-ID ohne Quelle gehört zur ersten Quelle, die sie enthält."
+  },
+  "System apps": {
+    "other": "System-Apps"
+  },
+  "This URL is not a remote git URL, so it is never downloaded. Remove it and add a remote URL instead.": {
+    "other": "Diese URL ist keine entfernte Git-URL und wird daher nie heruntergeladen. Entfernen Sie sie und fügen Sie stattdessen eine entfernte URL hinzu."
+  },
+  "Shared by everyone on this server.": {
+    "other": "Von allen auf diesem Server gemeinsam genutzt."
+  },
+  "Not downloaded yet.": {
+    "other": "Noch nicht heruntergeladen."
+  },
+  "More actions": {
+    "other": "Weitere Aktionen"
+  },
+  "Move up": {
+    "other": "Nach oben"
+  },
+  "Move down": {
+    "other": "Nach unten"
+  },
+  "Remove the system apps from your app sources? Installed apps keep working, and you can restore them later.": {
+    "other": "System-Apps aus Ihren App-Quellen entfernen? Installierte Apps funktionieren weiter, und Sie können sie später wiederherstellen."
+  },
+  "Remove this app source? This deletes its download and breaks any apps installed from it.": {
+    "other": "Diese App-Quelle entfernen? Der Download wird gelöscht, und daraus installierte Apps funktionieren nicht mehr."
+  },
+  "You have no app sources.": {
+    "other": "Sie haben keine App-Quellen."
+  },
+  "Restore system apps": {
+    "other": "System-Apps wiederherstellen"
+  },
+  "Add App Source": {
+    "other": "App-Quelle hinzufügen"
+  },
+  "Add": {
+    "other": "Hinzufügen"
+  },
+  "Use an https, ssh or git URL, or user@host:path. Apps are read from the repository's apps folder.": {
+    "other": "Verwenden Sie eine https-, ssh- oder git-URL oder user@host:pfad. Apps werden aus dem Ordner apps des Repositorys gelesen."
+  },
+  "Manage app sources": {
+    "other": "App-Quellen verwalten"
+  },
+  "The system apps are hidden because you removed them from your app sources.": {
+    "other": "Die System-Apps sind ausgeblendet, weil Sie sie aus Ihren App-Quellen entfernt haben."
+  },
+  "Uploaded Apps": {
+    "other": "Hochgeladene Apps"
+  },
+  "External Apps": {
+    "other": "Externe Apps"
+  },
+  "Only remote git URLs can be added: https, ssh, git or user@host:path.": {
+    "other": "Nur entfernte Git-URLs können hinzugefügt werden: https, ssh, git oder user@host:pfad."
+  },
+  "Failed to update app sources.": {
+    "other": "App-Quellen konnten nicht aktualisiert werden."
+  },
+  "You have reached the maximum number of app sources.": {
+    "other": "Sie haben die maximale Anzahl an App-Quellen erreicht."
+  },
+  "This repository is already one of your app sources.": {
+    "other": "Dieses Repository ist bereits eine Ihrer App-Quellen."
+  },
+  "Failed to download the repository. Check the URL and the server logs.": {
+    "other": "Das Repository konnte nicht heruntergeladen werden. Prüfen Sie die URL und die Server-Logs."
+  },
+  "App source added.": {
+    "other": "App-Quelle hinzugefügt."
+  },
+  "Failed to refresh the repository. Check the server logs.": {
+    "other": "Das Repository konnte nicht aktualisiert werden. Prüfen Sie die Server-Logs."
+  },
+  "Repository refreshed.": {
+    "other": "Repository aktualisiert."
+  },
+  "App source removed.": {
+    "other": "App-Quelle entfernt."
+  },
+  "System apps restored.": {
+    "other": "System-Apps wiederhergestellt."
+  },
+  "Invalid app sources in file": {
+    "other": "Ungültige App-Quellen in der Datei"
   }
 }

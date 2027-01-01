@@ -30,34 +30,35 @@
             <div class="settings-card-header">
                 <h2>{{ t .Localizer "App Selection" }}</h2>
             </div>
-            {{ if .CustomApps }}
+            {{ range $i, $section := .AppSections }}
+            {{ if $i }}<hr>{{ end }}
             {{ template "app_list_grid" (dict
-            "Title" (t .Localizer "Custom Apps")
-            "SearchID" "custom_search"
-            "GridID" "custom_app_grid"
-            "Apps" .CustomApps
+            "Title" $section.Title
+            "SearchID" $section.SearchID
+            "GridID" $section.GridID
+            "Apps" $section.Apps
             "ShowControls" true
-            "IsCustom" true
-            "DeviceID" .Device.ID
-            "Localizer" .Localizer
-            ) }}
-            <hr>
-            {{ end }}
-            {{ template "app_list_grid" (dict
-            "Title" (t .Localizer "System Apps")
-            "SearchID" "system_search"
-            "GridID" "system_app_grid"
-            "Apps" .SystemApps
-            "ShowControls" true
-            "ShowInstallSort" true
+            "ShowInstallSort" $section.IsSystem
             "ShowVersion" true
-            "IsCustom" false
-            "DeviceID" .Device.ID
-            "Localizer" .Localizer
-            "SystemRepoInfo" .SystemRepoInfo
-            "Providers" .Providers
-            "PublicAppsCatalog" .PublicAppsCatalog
+            "IsCustom" $section.IsUploads
+            "DeviceID" $.Device.ID
+            "Localizer" $.Localizer
+            "SystemRepoInfo" $section.RepoInfo
+            "Providers" $section.Providers
+            "PublicAppsCatalog" (and $section.IsSystem $.PublicAppsCatalog)
             ) }}
+            {{ else }}
+            <p class="settings-help">
+                {{ t .Localizer "You have no app sources." }}
+                <a href="/settings/content">{{ t .Localizer "Manage app sources" }}</a>
+            </p>
+            {{ end }}
+            {{ if and .AppSections (not .HasSystemAppSource) }}
+            <p class="settings-help">
+                {{ t .Localizer "The system apps are hidden because you removed them from your app sources." }}
+                <a href="/settings/content">{{ t .Localizer "Manage app sources" }}</a>
+            </p>
+            {{ end }}
         </section>
         <input type="hidden" name="name" id="selected_app">
         <input type="hidden" name="path" id="selected_app_path">

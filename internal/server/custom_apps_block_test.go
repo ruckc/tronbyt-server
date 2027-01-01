@@ -97,7 +97,7 @@ func TestBlockCustomAppsHidesUI(t *testing.T) {
 	rr := httptest.NewRecorder()
 	s.ServeHTTP(rr, req)
 	require.Equal(t, http.StatusOK, rr.Code)
-	assert.NotContains(t, rr.Body.String(), `id="user_repo_url"`)
+	assert.NotContains(t, rr.Body.String(), `id="app_source_url"`)
 	assert.Contains(t, rr.Body.String(), "Custom apps are disabled on this server.")
 
 	req = newBlockedCustomAppsRequest(t, s, user.Username, http.MethodGet, "/devices/testdevice/addapp", nil)
@@ -143,7 +143,7 @@ func TestBlockCustomAppsAllowsAdmins(t *testing.T) {
 	rr = httptest.NewRecorder()
 	s.ServeHTTP(rr, req)
 	require.Equal(t, http.StatusOK, rr.Code)
-	assert.Contains(t, rr.Body.String(), `id="user_repo_url"`)
+	assert.Contains(t, rr.Body.String(), `id="app_source_url"`)
 	assert.NotContains(t, rr.Body.String(), "Custom apps are disabled on this server.")
 
 	req = newBlockedCustomAppsRequest(t, s, admin.Username, http.MethodGet, "/devices/admindevice/addapp", nil)

@@ -130,6 +130,14 @@ type Server struct {
 	// oauthRefreshLocks holds a *sync.Mutex per OAuthToken.ID so that one
 	// token is never refreshed twice at the same time.
 	oauthRefreshLocks sync.Map
+
+	// appSourceLocks holds a *sync.Mutex per username, serialising changes to
+	// that user's app source list and the clones behind it.
+	appSourceLocks sync.Map
+
+	// allowLocalAppSourceURLs lets tests add app sources from local paths,
+	// which users may never do (see gitutils.ValidateRemoteURL).
+	allowLocalAppSourceURLs bool
 }
 
 // SchemaCacheBypasser forces cache reads for keys with the given prefix to miss
@@ -515,6 +523,13 @@ func (s *Server) routes() {
 	s.Router.HandleFunc("POST /set_theme_preference", s.RequireLogin(s.handleSetThemePreference))
 	s.Router.HandleFunc("POST /set_user_repo", s.RequireLogin(s.handleSetUserRepo))
 	s.Router.HandleFunc("POST /refresh_user_repo", s.RequireLogin(s.RequireCustomAppsAllowed(s.handleRefreshUserRepo)))
+	// App sources: adding or refreshing a git repo is a custom apps privilege;
+	// removing, reordering and restoring the default are not.
+	s.Router.Handle("POST /settings/app_sources", csrf.Handler(s.RequireLogin(s.RequireCustomAppsAllowed(s.handleAddAppSource))))
+	s.Router.Handle("POST /settings/app_sources/restore_default", csrf.Handler(s.RequireLogin(s.handleRestoreDefaultAppSource)))
+	s.Router.Handle("POST /settings/app_sources/{key}/refresh", csrf.Handler(s.RequireLogin(s.RequireCustomAppsAllowed(s.handleRefreshAppSource))))
+	s.Router.Handle("POST /settings/app_sources/{key}/move", csrf.Handler(s.RequireLogin(s.handleMoveAppSource)))
+	s.Router.Handle("POST /settings/app_sources/{key}/delete", csrf.Handler(s.RequireLogin(s.handleDeleteAppSource)))
 
 	s.Router.HandleFunc("GET /export_user_config", s.RequireLogin(s.handleExportUserConfig))
 	s.Router.HandleFunc("POST /import_user_config", s.RequireLogin(s.handleImportUserConfig))

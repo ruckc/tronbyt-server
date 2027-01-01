@@ -235,7 +235,7 @@ func TestListUserApps_IgnoresRepoSymlinks(t *testing.T) {
 	s := newTestServer(t)
 	setupRepoSymlinkFixture(t, s)
 
-	userApps := apps.ListUserApps(s.DataDir, "attacker")
+	userApps := append(apps.ListUploadedApps(s.DataDir, "attacker"), apps.ListRepoApps(s.DataDir, "attacker", "repo")...)
 	require.Len(t, userApps, 1, "only the attacker's own uploaded app should be listed")
 	assert.Equal(t, "mine", userApps[0].ID)
 	assert.NotEqual(t, "victim summary", userApps[0].Summary, "symlinked manifest must not be read")

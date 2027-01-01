@@ -46,6 +46,33 @@ type AppMetadata struct {
 	Preview       string
 	Preview2x     string
 	PreviewSquare string
+
+	// Source is the key of the app source the app was listed from (see
+	// data.AppSource), "uploads" for uploaded apps, or "" when unknown.
+	Source string
+}
+
+// AppRefSeparator joins an app's ID and its source key in an app reference.
+const AppRefSeparator = "@"
+
+// Ref is the app's source-qualified reference, such as "clock@system". It
+// names the same app however the user's sources are ordered, unlike the bare
+// ID, which resolves to the first source that has an app with that ID.
+func (a AppMetadata) Ref() string {
+	if a.Source == "" {
+		return a.ID
+	}
+	return a.ID + AppRefSeparator + a.Source
+}
+
+// SplitAppRef splits ref at its last "@" into an app ID and a source key. ok
+// is false for a bare ID.
+func SplitAppRef(ref string) (id, source string, ok bool) {
+	i := strings.LastIndex(ref, AppRefSeparator)
+	if i <= 0 || i == len(ref)-1 {
+		return ref, "", false
+	}
+	return ref[:i], ref[i+1:], true
 }
 
 func ListSystemApps(dataDir string) ([]AppMetadata, error) {
@@ -193,27 +220,27 @@ func scanSystemApps(dataDir string) ([]AppMetadata, error) {
 	return apps, nil
 }
 
-func ListUserApps(dataDir, username string) []AppMetadata {
-	var allApps []AppMetadata
-
-	// 1. Uploaded Apps
+// ListUploadedApps lists the apps the user uploaded (users/<name>/apps).
+func ListUploadedApps(dataDir, username string) []AppMetadata {
 	uploaded, err := scanUserAppsDir(dataDir, username, "apps", "User uploaded app")
 	if err != nil {
 		// Just log error, don't fail completely
 		slog.Warn("Failed to list uploaded user apps", "error", err)
-	} else {
-		allApps = append(allApps, uploaded...)
+		return nil
 	}
+	return uploaded
+}
 
-	// 2. Repo Apps
-	repoApps, err := scanUserAppsDir(dataDir, username, filepath.Join("repo", "apps"), "Git Repository app")
+// ListRepoApps lists the apps of a git clone in the user's directory. repoDir
+// is the clone's directory relative to users/<name>, such as "repo" or
+// "sources/<key>"; the apps are in its "apps" subdirectory.
+func ListRepoApps(dataDir, username, repoDir string) []AppMetadata {
+	repoApps, err := scanUserAppsDir(dataDir, username, filepath.Join(repoDir, "apps"), "Git Repository app")
 	if err != nil {
-		slog.Warn("Failed to list user repo apps", "error", err)
-	} else {
-		allApps = append(allApps, repoApps...)
+		slog.Warn("Failed to list user repo apps", "dir", repoDir, "error", err)
+		return nil
 	}
-
-	return allApps
+	return repoApps
 }
 
 func scanUserAppsDir(dataDir, username, subDir, defaultSummary string) ([]AppMetadata, error) {

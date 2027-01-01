@@ -5,13 +5,11 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"tronbyt-server/internal/auth"
 	"tronbyt-server/internal/data"
-	"tronbyt-server/internal/gitutils"
 
 	"github.com/nicksnyder/go-i18n/v2/i18n"
 	"gorm.io/gorm"
@@ -42,27 +40,8 @@ func (s *Server) getSettingsContentData(user *data.User) TemplateData {
 		firmwareVersion = "unknown"
 	}
 
-	var systemRepoInfo *gitutils.RepoInfo
-	if s.Config.SystemAppsRepo != "" {
-		path := filepath.Join(s.DataDir, "system-apps")
-		info, err := gitutils.GetRepoInfo(path, s.Config.SystemAppsRepo)
-		if err != nil {
-			slog.Error("Failed to get system repo info", "error", err)
-		} else {
-			systemRepoInfo = info
-		}
-	}
-
-	var userRepoInfo *gitutils.RepoInfo
-	if user.AppRepoURL != "" {
-		path := filepath.Join(s.DataDir, "users", user.Username, "repo")
-		info, err := gitutils.GetRepoInfo(path, user.AppRepoURL)
-		if err != nil {
-			slog.Error("Failed to get user repo info", "error", err)
-		} else {
-			userRepoInfo = info
-		}
-	}
+	systemRepoInfo := s.systemRepoInfo()
+	appSourceRows := s.appSourceRows(user, systemRepoInfo)
 
 	screenyURL := s.Config.ScreenyStudioURL
 	screenyFilter := s.Config.ScreenyScaleFilter
@@ -128,7 +107,8 @@ func (s *Server) getSettingsContentData(user *data.User) TemplateData {
 		User:                  user,
 		FirmwareVersion:       firmwareVersion,
 		SystemRepoInfo:        systemRepoInfo,
-		UserRepoInfo:          userRepoInfo,
+		AppSourceRows:         appSourceRows,
+		HasSystemAppSource:    user.EffectiveAppSources().HasSystem(),
 		GlobalSystemRepoURL:   s.Config.SystemAppsRepo,
 		SystemAppsAutoRefresh: s.isSystemAppsAutoRefreshEnabled(),
 		ScreenyStudioURL:      screenyURL,

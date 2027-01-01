@@ -30,7 +30,7 @@ func TestListUserApps(t *testing.T) {
 	}
 
 	// Test listing
-	apps := ListUserApps(tmpDir, "testuser")
+	apps := append(ListUploadedApps(tmpDir, "testuser"), ListRepoApps(tmpDir, "testuser", "repo")...)
 	if len(apps) != 2 {
 		t.Fatalf("Expected 2 apps, got %d", len(apps))
 	}
@@ -119,7 +119,7 @@ func TestListUserAppsReadsManifest(t *testing.T) {
 		}
 	}
 
-	apps := ListUserApps(tmpDir, "testuser")
+	apps := append(ListUploadedApps(tmpDir, "testuser"), ListRepoApps(tmpDir, "testuser", "repo")...)
 	if len(apps) != 1 {
 		t.Fatalf("Expected 1 app, got %d", len(apps))
 	}
@@ -151,7 +151,7 @@ func TestListUserAppsImageOnlyUsesManifestUpdated(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	apps := ListUserApps(tmpDir, "testuser")
+	apps := append(ListUploadedApps(tmpDir, "testuser"), ListRepoApps(tmpDir, "testuser", "repo")...)
 	if len(apps) != 1 || apps[0].FileName != "pic.webp" {
 		t.Fatalf("expected one image-only app, got %+v", apps)
 	}
@@ -171,7 +171,7 @@ func TestListUserAppsIgnoresInvalidManifest(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	apps := ListUserApps(tmpDir, "testuser")
+	apps := append(ListUploadedApps(tmpDir, "testuser"), ListRepoApps(tmpDir, "testuser", "repo")...)
 	if len(apps) != 1 || apps[0].Name != "app1" || apps[0].Summary != "User uploaded app" {
 		t.Fatalf("invalid manifest should leave defaults: %+v", apps)
 	}

@@ -2779,5 +2779,98 @@
   },
   "Create Device": {
     "other": "Create Device"
+  },
+  "App Sources": {
+    "other": "App Sources"
+  },
+  "Where your apps come from. The add-app page lists them in this order, and a bare app ID resolves to the first source that has it.": {
+    "other": "Where your apps come from. The add-app page lists them in this order, and a bare app ID resolves to the first source that has it."
+  },
+  "System apps": {
+    "other": "System apps"
+  },
+  "This URL is not a remote git URL, so it is never downloaded. Remove it and add a remote URL instead.": {
+    "other": "This URL is not a remote git URL, so it is never downloaded. Remove it and add a remote URL instead."
+  },
+  "Shared by everyone on this server.": {
+    "other": "Shared by everyone on this server."
+  },
+  "Not downloaded yet.": {
+    "other": "Not downloaded yet."
+  },
+  "More actions": {
+    "other": "More actions"
+  },
+  "Move up": {
+    "other": "Move up"
+  },
+  "Move down": {
+    "other": "Move down"
+  },
+  "Remove the system apps from your app sources? Installed apps keep working, and you can restore them later.": {
+    "other": "Remove the system apps from your app sources? Installed apps keep working, and you can restore them later."
+  },
+  "Remove this app source? This deletes its download and breaks any apps installed from it.": {
+    "other": "Remove this app source? This deletes its download and breaks any apps installed from it."
+  },
+  "You have no app sources.": {
+    "other": "You have no app sources."
+  },
+  "Restore system apps": {
+    "other": "Restore system apps"
+  },
+  "Add App Source": {
+    "other": "Add App Source"
+  },
+  "Add": {
+    "other": "Add"
+  },
+  "Use an https, ssh or git URL, or user@host:path. Apps are read from the repository's apps folder.": {
+    "other": "Use an https, ssh or git URL, or user@host:path. Apps are read from the repository's apps folder."
+  },
+  "Manage app sources": {
+    "other": "Manage app sources"
+  },
+  "The system apps are hidden because you removed them from your app sources.": {
+    "other": "The system apps are hidden because you removed them from your app sources."
+  },
+  "Uploaded Apps": {
+    "other": "Uploaded Apps"
+  },
+  "External Apps": {
+    "other": "External Apps"
+  },
+  "Only remote git URLs can be added: https, ssh, git or user@host:path.": {
+    "other": "Only remote git URLs can be added: https, ssh, git or user@host:path."
+  },
+  "Failed to update app sources.": {
+    "other": "Failed to update app sources."
+  },
+  "You have reached the maximum number of app sources.": {
+    "other": "You have reached the maximum number of app sources."
+  },
+  "This repository is already one of your app sources.": {
+    "other": "This repository is already one of your app sources."
+  },
+  "Failed to download the repository. Check the URL and the server logs.": {
+    "other": "Failed to download the repository. Check the URL and the server logs."
+  },
+  "App source added.": {
+    "other": "App source added."
+  },
+  "Failed to refresh the repository. Check the server logs.": {
+    "other": "Failed to refresh the repository. Check the server logs."
+  },
+  "Repository refreshed.": {
+    "other": "Repository refreshed."
+  },
+  "App source removed.": {
+    "other": "App source removed."
+  },
+  "System apps restored.": {
+    "other": "System apps restored."
+  },
+  "Invalid app sources in file": {
+    "other": "Invalid app sources in file"
   }
 }

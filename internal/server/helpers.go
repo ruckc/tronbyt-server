@@ -119,17 +119,20 @@ type TemplateData struct {
 	LatestReleaseURL string
 
 	// Page-specific data
-	Device            *data.Device
-	SystemApps        []apps.AppMetadata
-	CustomApps        []apps.AppMetadata
+	Device *data.Device
+	// AppSections are the add-app page's groups: uploads, then each app
+	// source in the user's order.
+	AppSections       []AppSection
 	PublicAppsCatalog bool
 	Providers         []string
 	DeviceTypeChoices []DeviceTypeGroup
 	Form              CreateDeviceFormData
 
 	// Repo Info for Admin/User Settings
-	SystemRepoInfo        *gitutils.RepoInfo
-	UserRepoInfo          *gitutils.RepoInfo
+	SystemRepoInfo *gitutils.RepoInfo
+	// AppSourceRows is the user's app source list on the content settings page.
+	AppSourceRows         []AppSourceRow
+	HasSystemAppSource    bool
 	GlobalSystemRepoURL   string
 	SystemAppsAutoRefresh bool
 

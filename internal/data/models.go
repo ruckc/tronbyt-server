@@ -614,9 +614,16 @@ type User struct {
 	IsAdmin         bool            `gorm:"default:false"    json:"is_admin"`
 	APIKey          string          `gorm:"uniqueIndex"      json:"api_key"`
 	ThemePreference ThemePreference `gorm:"default:'system'" json:"theme_preference"`
-	SystemRepoURL   string          `json:"system_repo_url"`
-	AppRepoURL      string          `json:"app_repo_url"`
-	AddAppsToTop    bool            `gorm:"default:false"    json:"add_apps_to_top"`
+	// SystemRepoURL is kept for old exports only; no version of this server
+	// honours it, and it isn't migrated into AppSources.
+	SystemRepoURL string `json:"system_repo_url"`
+	// AppRepoURL is the single custom repo of earlier versions. While
+	// AppSources is nil it seeds the default list; afterwards it mirrors the
+	// URL of the "repo" entry so a downgrade still finds the legacy repo.
+	AppRepoURL string `json:"app_repo_url"`
+	// AppSources is the ordered list of app sources; nil means the default.
+	AppSources   AppSourceList `gorm:"type:text"     json:"app_sources"`
+	AddAppsToTop bool          `gorm:"default:false" json:"add_apps_to_top"`
 
 	Devices        []Device             `gorm:"foreignKey:Username;references:Username" json:"devices"`
 	Credentials    []WebAuthnCredential `gorm:"foreignKey:UserID;references:Username"   json:"credentials"`

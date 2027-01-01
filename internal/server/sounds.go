@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"tronbyt-server/internal/apps"
 	"tronbyt-server/internal/data"
 	"tronbyt-server/web"
 
@@ -254,8 +255,21 @@ func (s *Server) findAppSource(appID string, ownerUsername string) *appSource {
 	if !isSinglePathComponent(ownerUsername) {
 		return nil
 	}
-	for _, dir := range []string{"apps", "repo/apps"} {
-		if src := openDir(ownerUsername, path.Join("users", ownerUsername, dir, baseName)); src != nil {
+	// A source-qualified ID ("myapp@my-apps") names the app directory before the "@".
+	appName := baseName
+	if id, _, ok := apps.SplitAppRef(baseName); ok {
+		appName = id
+	}
+	// The legacy repo directory is always searched, as in earlier versions;
+	// it is the owner's own directory either way.
+	dirs := []string{"apps", "repo/apps"}
+	for _, repoDir := range s.userRepoDirs(context.Background(), ownerUsername) {
+		if repoDir != "repo" {
+			dirs = append(dirs, path.Join(repoDir, "apps"))
+		}
+	}
+	for _, dir := range dirs {
+		if src := openDir(ownerUsername, path.Join("users", ownerUsername, dir, appName)); src != nil {
 			return src
 		}
 	}

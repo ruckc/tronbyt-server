@@ -85,6 +85,7 @@
 {{ define "app_card_grid_item" }}
 <div class="app-item {{ if .App.Broken }}broken-app{{ end }}"
      data-value="{{ .App.ID }}"
+     data-source="{{ .App.Source }}"
      data-path="{{ .App.Path }}"
      data-name="{{ .App.Name }}"
      data-installed="{{ .App.IsInstalled }}"
@@ -123,7 +124,7 @@
 <!-- Skeleton loader for images -->
 <div class="app-img">
     <div class="skeleton-loader"></div>
-    <img data-src="/preview/app/{{ .App.ID }}?v=4"
+    <img data-src="/preview/app/{{ .App.Ref }}?v=4"
          alt="{{ .App.Name }}"
          class="lazy-image"
          width="64"

@@ -20,7 +20,6 @@ import (
 	"strings"
 	"time"
 
-	"tronbyt-server/internal/apps"
 	"tronbyt-server/internal/chunker"
 	"tronbyt-server/internal/data"
 
@@ -520,23 +519,11 @@ func (s *Server) handlePushApp(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		// 1. Check System Apps
-		for _, app := range s.ListSystemApps() {
-			if app.ID == dataReq.AppID {
-				appPath = app.Path
-				break
-			}
-		}
-
-		// 2. Check User Apps
-		if appPath == "" && user != nil {
-			userApps := apps.ListUserApps(s.DataDir, user.Username)
-			for _, app := range userApps {
-				if app.ID == dataReq.AppID { // AppID for user apps is folder name
-					appPath, appOwner = app.Path, user.Username
-					break
-				}
-			}
+		// Look the ID up in the user's app sources, in list order, then in
+		// their uploads. "id@source" picks one source.
+		if app := s.resolveAppRef(user, dataReq.AppID); app != nil {
+			// System app paths ignore the owner; user app paths need it.
+			appPath, appOwner = app.Path, user.Username
 		}
 
 		if appPath == "" {

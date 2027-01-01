@@ -139,54 +139,104 @@
         </div>
     </section>
     {{ end }}
-    <section class="settings-card">
+    <section class="settings-card" id="app-sources">
         <div class="settings-card-header">
-            <h2>{{ t .Localizer "Custom Apps Repository" }}</h2>
-            <p>{{ t .Localizer "Optional personal app source." }}</p>
+            <h2>{{ t .Localizer "App Sources" }}</h2>
+            <p>{{ t .Localizer "Where your apps come from. The add-app page lists them in this order, and a bare app ID resolves to the first source that has it." }}</p>
         </div>
-        <div class="settings-field-list">
-            <div class="settings-field-row">
-                <div class="settings-field-label">{{ t .Localizer "Current Repository" }}</div>
-                <div class="settings-field-control">
-                    {{ if .UserRepoInfo }}
-                    <div class="settings-meta-block">
-                        <a href="{{ .UserRepoInfo.URL }}" target="_blank">{{ .UserRepoInfo.URL }}</a>
-                        <div>{{ t .Localizer "Branch" }}: {{ .UserRepoInfo.Branch }}</div>
-                        <div>
-                            {{ t .Localizer "Commit" }}:
-                            <a href="{{ .UserRepoInfo.CommitURL }}"
-                               target="_blank"
-                               title="{{ .UserRepoInfo.CommitHash }}">
-                            {{ if .UserRepoInfo.CommitMessage }}{{ .UserRepoInfo.CommitMessage }}{{ else }}{{ substr .UserRepoInfo.CommitHash 0 8 }}{{ end }}
-                            </a>
-                            {{ if .UserRepoInfo.CommitDate }}
-                            <span>{{ .UserRepoInfo.CommitDate }}</span>
-                            {{ end }}
-                        </div>
-                    </div>
-                {{ else }}
-                    <p class="settings-help">{{ t .Localizer "No custom repository configured." }}</p>
+        {{ if .AppSourceRows }}
+        <ul class="app-source-list">
+            {{ range .AppSourceRows }}
+            <li class="app-source-row" data-source-key="{{ .Key }}">
+                <div class="app-source-info">
+                    {{ if .IsSystem }}
+                    <strong>{{ t $.Localizer "System apps" }}</strong>
+                    <span class="app-source-badge">{{ t $.Localizer "Default" }}</span>
+                    {{ else }}
+                    <strong>{{ .Label }}</strong>
                     {{ end }}
+                    <code class="app-source-key">@{{ .Key }}</code>
+                    <div class="settings-help">
+                        {{ if .Refused }}
+                        {{ t $.Localizer "This URL is not a remote git URL, so it is never downloaded. Remove it and add a remote URL instead." }}
+                    {{ else if .Info }}
+                        {{ if .Info.Branch }}{{ t $.Localizer "Branch" }}: {{ .Info.Branch }} ·{{ end }}
+                        {{ t $.Localizer "Commit" }}:
+                        {{ if .Info.CommitURL }}
+                        <a href="{{ .Info.CommitURL }}" target="_blank" rel="noopener noreferrer" title="{{ .Info.CommitHash }}">{{ if .Info.CommitMessage }}{{ .Info.CommitMessage }}{{ else }}{{ substr .Info.CommitHash 0 8 }}{{ end }}</a>
+                    {{ else }}
+                        <span title="{{ .Info.CommitHash }}">{{ if .Info.CommitMessage }}{{ .Info.CommitMessage }}{{ else }}{{ substr .Info.CommitHash 0 8 }}{{ end }}</span>
+                        {{ end }}
+                        {{ if .Info.CommitDate }}· {{ .Info.CommitDate }}{{ end }}
+                    {{ else if .IsSystem }}
+                        {{ t $.Localizer "Shared by everyone on this server." }}
+                    {{ else }}
+                        {{ t $.Localizer "Not downloaded yet." }}
+                        {{ end }}
+                    </div>
                 </div>
-            </div>
-        </div>
-        {{ if .User.AppRepoURL }}
+                <div class="app-source-actions">
+                    {{ if and (not .IsSystem) $.CustomAppsAllowed (not .Refused) }}
+                    <form method="post"
+                          action="/settings/app_sources/{{ .Key }}/refresh"
+                          onsubmit="var btn = this.querySelector('button'); btn.disabled = true; btn.querySelector('i').className = 'fa-solid fa-spinner fa-spin';">
+                        <button type="submit"
+                                class="w3-button w3-blue settings-icon-button"
+                                title="{{ t $.Localizer "Refresh" }}"
+                                aria-label="{{ t $.Localizer "Refresh" }}">
+                            <i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i>
+                        </button>
+                    </form>
+                    {{ end }}
+                    <details class="row-menu">
+                        <summary class="w3-button settings-icon-button"
+                                 title="{{ t $.Localizer "More actions" }}"
+                                 aria-label="{{ t $.Localizer "More actions" }}">
+                            <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
+                        </summary>
+                        <div class="row-menu-items" role="menu">
+                            {{ if not .First }}
+                            <form method="post" action="/settings/app_sources/{{ .Key }}/move">
+                                <input type="hidden" name="direction" value="up">
+                                <button type="submit" role="menuitem">
+                                    <i class="fa-solid fa-arrow-up" aria-hidden="true"></i> {{ t $.Localizer "Move up" }}
+                                </button>
+                            </form>
+                            {{ end }}
+                            {{ if not .Last }}
+                            <form method="post" action="/settings/app_sources/{{ .Key }}/move">
+                                <input type="hidden" name="direction" value="down">
+                                <button type="submit" role="menuitem">
+                                    <i class="fa-solid fa-arrow-down" aria-hidden="true"></i> {{ t $.Localizer "Move down" }}
+                                </button>
+                            </form>
+                            {{ end }}
+                            {{ if not (and .First .Last) }}<hr>{{ end }}
+                            <form method="post"
+                                  action="/settings/app_sources/{{ .Key }}/delete"
+                                  {{ if .IsSystem }}
+                                  onsubmit="return confirm('{{ t $.Localizer "Remove the system apps from your app sources? Installed apps keep working, and you can restore them later." }}');"
+                                  {{ else }}
+                                  onsubmit="return confirm('{{ t $.Localizer "Remove this app source? This deletes its download and breaks any apps installed from it." }}');"
+                                  {{ end }}>
+                                <button type="submit" role="menuitem" class="danger">
+                                    <i class="fa-solid fa-trash" aria-hidden="true"></i> {{ t $.Localizer "Remove" }}
+                                </button>
+                            </form>
+                        </div>
+                    </details>
+                </div>
+            </li>
+            {{ end }}
+        </ul>
+        {{ else }}
+        <p class="settings-help">{{ t .Localizer "You have no app sources." }}</p>
+        {{ end }}
+        {{ if not .HasSystemAppSource }}
         <div class="settings-actions">
-            {{- if .CustomAppsAllowed }}
-            <form method="post"
-                  action="/refresh_user_repo"
-                  onsubmit="var btn = this.querySelector('button'); btn.disabled = true; btn.style.opacity = '0.6'; btn.innerHTML = '<i class=\'fa-solid fa-spinner fa-spin\'></i> {{ t .Localizer "Refreshing..." }}';">
+            <form method="post" action="/settings/app_sources/restore_default">
                 <button type="submit" class="w3-button w3-blue">
-                    <i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i> {{ t .Localizer "Refresh" }}
-                </button>
-            </form>
-            {{- end }}
-            <form method="post"
-                  action="/set_user_repo"
-                  onsubmit="return confirm('{{ t .Localizer "Remove custom repository? This will delete the repo and break any apps using it." }}');">
-                <input type="hidden" name="app_repo_url" value="">
-                <button type="submit" class="w3-button w3-red">
-                    <i class="fa-solid fa-trash" aria-hidden="true"></i> {{ t .Localizer "Remove" }}
+                    <i class="fa-solid fa-rotate-left" aria-hidden="true"></i> {{ t .Localizer "Restore system apps" }}
                 </button>
             </form>
         </div>
@@ -195,26 +245,24 @@
         <p class="settings-help">{{ t .Localizer "Custom apps are disabled on this server." }}</p>
         {{- else }}
         <div class="settings-card-subsection">
-            <h3>{{ t .Localizer "Change Repository" }}</h3>
-            <form method="post" action="/set_user_repo" class="settings-form">
+            <h3>{{ t .Localizer "Add App Source" }}</h3>
+            <form method="post" action="/settings/app_sources" class="settings-form">
                 <div class="settings-field-row">
                     <div class="settings-field-label">
-                        <label for="user_repo_url">{{ t .Localizer "Repository URL" }}</label>
+                        <label for="app_source_url">{{ t .Localizer "Repository URL" }}</label>
                     </div>
                     <div class="settings-field-control">
                         <div class="settings-inline-group">
-                            <input name="app_repo_url"
-                                   id="user_repo_url"
+                            <input name="url"
+                                   id="app_source_url"
                                    required
-                                   value="{{ .User.AppRepoURL }}"
+                                   placeholder="https://github.com/you/apps.git"
                                    class="settings-input settings-input-wide">
                             <button type="submit" class="w3-button w3-green">
-                                <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> {{ t .Localizer "Save" }}
+                                <i class="fa-solid fa-plus" aria-hidden="true"></i> {{ t .Localizer "Add" }}
                             </button>
                         </div>
-                        <p class="settings-help">
-                            {{ t .Localizer "Replacing an existing custom repo will delete the previous repo and break any apps using that repo." }}
-                        </p>
+                        <p class="settings-help">{{ t .Localizer "Use an https, ssh or git URL, or user@host:path. Apps are read from the repository's apps folder." }}</p>
                         <p class="settings-help">{{ t .Localizer "To use a branch other than the default, end the URL with #branch-name." }}</p>
                     </div>
                 </div>

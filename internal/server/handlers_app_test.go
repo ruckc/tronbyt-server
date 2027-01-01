@@ -131,9 +131,9 @@ func TestHandleCommunityAppInstallGet(t *testing.T) {
 	assert.Contains(t, rr.Body.String(), "Kitchen")
 	assert.Contains(t, rr.Body.String(), "Office")
 	assert.Contains(t, rr.Body.String(), "Hall")
-	assert.Contains(t, rr.Body.String(), "/preview/app/solar-beams?display=standard")
-	assert.Contains(t, rr.Body.String(), "/preview/app/solar-beams?display=wide")
-	assert.Contains(t, rr.Body.String(), "/preview/app/solar-beams?display=square")
+	assert.Contains(t, rr.Body.String(), "/preview/app/solar-beams@system?display=standard")
+	assert.Contains(t, rr.Body.String(), "/preview/app/solar-beams@system?display=wide")
+	assert.Contains(t, rr.Body.String(), "/preview/app/solar-beams@system?display=square")
 	assert.Regexp(t, `width: 128px;\s+aspect-ratio: 64 / 32`, rr.Body.String())
 	assert.Regexp(t, `width: 256px;\s+aspect-ratio: 128 / 64`, rr.Body.String())
 	assert.Regexp(t, `width: 128px;\s+aspect-ratio: 64 / 64`, rr.Body.String())
@@ -640,7 +640,7 @@ func TestHandleAddAppGet_CustomAppFilters(t *testing.T) {
 
 	s.systemAppsCache = []apps.AppMetadata{{ID: "Clock", Name: "Clock"}}
 
-	appDir := filepath.Join(s.DataDir, "users", "testuser", "repo", "apps", "myclock")
+	appDir := filepath.Join(s.DataDir, "users", "testuser", "apps", "myclock")
 	require.NoError(t, os.MkdirAll(appDir, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(appDir, "myclock.star"), []byte("load()"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(appDir, "manifest.yaml"), []byte("category: time\ntags: [retro]\n"), 0o644))

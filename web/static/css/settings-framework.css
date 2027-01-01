@@ -542,3 +542,111 @@
   font-weight: 400;
   color: var(--muted-text, #666);
 }
+
+/* App sources list: one row per source, a primary icon action and a ⋯ menu. */
+.app-source-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.app-source-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.app-source-row:last-child {
+  border-bottom: none;
+}
+
+.app-source-info {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.app-source-badge {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  color: var(--muted-text);
+  font-size: 0.8em;
+}
+
+.app-source-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
+  align-items: center;
+}
+
+.app-source-actions form {
+  margin: 0;
+}
+
+.row-menu {
+  position: relative;
+}
+
+.row-menu > summary {
+  list-style: none;
+}
+
+.row-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.row-menu-items {
+  position: absolute;
+  right: 0;
+  z-index: 10;
+  min-width: 11rem;
+  margin-top: 4px;
+  padding: 4px 0;
+  background: var(--surface-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  box-shadow: 0 4px 12px var(--shadow-color);
+}
+
+.row-menu-items form {
+  margin: 0;
+}
+
+.row-menu-items button {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  padding: 8px 14px;
+  background: none;
+  border: none;
+  color: var(--page-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.row-menu-items button:hover,
+.row-menu-items button:focus-visible {
+  background: var(--surface-subtle);
+}
+
+.row-menu-items button.danger {
+  color: var(--danger-text);
+}
+
+.row-menu-items hr {
+  margin: 4px 0;
+  border: none;
+  border-top: 1px solid var(--border-color);
+}
+
+.app-source-key {
+  margin-left: 6px;
+  color: var(--muted-text);
+  font-size: 0.85em;
+}

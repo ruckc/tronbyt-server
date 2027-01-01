@@ -1,6 +1,7 @@
 package gitutils
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -140,6 +141,12 @@ func GetRepoInfo(path string, remoteURL string) (*RepoInfo, error) {
 // maxSize is the maximum allowed size in bytes of the repo directory; a repo
 // larger than that is re-cloned from scratch on the next update. Pass 0 to disable.
 func EnsureRepo(path string, repoURL string, token string, update bool, maxSize int64) error {
+	return EnsureRepoContext(context.Background(), path, repoURL, token, update, maxSize)
+}
+
+// EnsureRepoContext is EnsureRepo bounded by ctx: cancelling ctx, or letting its
+// deadline pass, aborts a clone or fetch in progress.
+func EnsureRepoContext(ctx context.Context, path string, repoURL string, token string, update bool, maxSize int64) error {
 	slog.Info("Checking git repo", "path", path, "url", repoURL)
 
 	clientOpts := clientOptions(repoURL, token)
@@ -148,7 +155,7 @@ func EnsureRepo(path string, repoURL string, token string, update bool, maxSize 
 
 	// Check if path exists
 	if _, err := os.Stat(path); os.IsNotExist(err) {
-		return cloneRepo(path, repoSrc, clientOpts)
+		return cloneRepo(ctx, path, repoSrc, clientOpts)
 	}
 
 	// Repo exists, open it
@@ -159,7 +166,7 @@ func EnsureRepo(path string, repoURL string, token string, update bool, maxSize 
 			if err := os.RemoveAll(path); err != nil {
 				return fmt.Errorf("failed to remove invalid repo directory: %w", err)
 			}
-			return EnsureRepo(path, repoURL, token, update, maxSize)
+			return EnsureRepoContext(ctx, path, repoURL, token, update, maxSize)
 		}
 		// If not a git repo, maybe remove and re-clone?
 		// For safety, error out.
@@ -183,7 +190,7 @@ func EnsureRepo(path string, repoURL string, token string, update bool, maxSize 
 	if reason != "" {
 		slog.Warn("Repo validation failed, re-cloning", "reason", reason, "new", repoURL)
 		_ = r.Close()
-		return recloneRepo(path, repoSrc, clientOpts)
+		return recloneRepo(ctx, path, repoSrc, clientOpts)
 	}
 
 	if !update {
@@ -203,7 +210,7 @@ func EnsureRepo(path string, repoURL string, token string, update bool, maxSize 
 		} else if size > maxSize {
 			slog.Info("Repo too large, re-cloning", "size", size, "limit", maxSize)
 			_ = r.Close()
-			return recloneRepo(path, repoSrc, clientOpts)
+			return recloneRepo(ctx, path, repoSrc, clientOpts)
 		}
 	}
 
@@ -230,7 +237,7 @@ func EnsureRepo(path string, repoURL string, token string, update bool, maxSize 
 	slog.Info("Fetching updates", "branch", branchName)
 	refSpec := config.RefSpec(fmt.Sprintf("+refs/heads/%s:refs/remotes/origin/%s", branchName, branchName))
 
-	err = r.Fetch(&git.FetchOptions{
+	err = r.FetchContext(ctx, &git.FetchOptions{
 		RemoteName:    "origin",
 		Progress:      &logWriter{},
 		Depth:         1,
@@ -249,7 +256,7 @@ func EnsureRepo(path string, repoURL string, token string, update bool, maxSize 
 			if err := os.RemoveAll(path); err != nil {
 				return fmt.Errorf("failed to remove broken repo: %w", err)
 			}
-			return EnsureRepo(path, repoURL, token, update, maxSize)
+			return EnsureRepoContext(ctx, path, repoURL, token, update, maxSize)
 		}
 		return fmt.Errorf("failed to fetch repo: %w", err)
 	}
@@ -264,7 +271,7 @@ func EnsureRepo(path string, repoURL string, token string, update bool, maxSize 
 		if err := os.RemoveAll(path); err != nil {
 			return fmt.Errorf("failed to remove broken repo: %w", err)
 		}
-		return EnsureRepo(path, repoURL, token, update, maxSize)
+		return EnsureRepoContext(ctx, path, repoURL, token, update, maxSize)
 	}
 
 	// Hard Reset the worktree to the remote commit
@@ -384,7 +391,7 @@ func recordBranch(r *git.Repository, branch string) error {
 }
 
 // cloneRepo performs a shallow, single-branch, tag-less clone of src into path.
-func cloneRepo(path string, src repoSource, clientOpts []client.Option) error {
+func cloneRepo(ctx context.Context, path string, src repoSource, clientOpts []client.Option) error {
 	slog.Info("Cloning repo", "url", src.url, "branch", src.branch)
 	opts := &git.CloneOptions{
 		URL:           src.url,
@@ -397,7 +404,7 @@ func cloneRepo(path string, src repoSource, clientOpts []client.Option) error {
 	if src.branch != "" {
 		opts.ReferenceName = plumbing.NewBranchReferenceName(src.branch)
 	}
-	r, err := git.PlainClone(path, opts)
+	r, err := git.PlainCloneContext(ctx, path, opts)
 	if err != nil {
 		return err
 	}
@@ -411,7 +418,7 @@ func cloneRepo(path string, src repoSource, clientOpts []client.Option) error {
 // recloneRepo re-clones src into path atomically: the new clone is written
 // to a temporary directory in the same parent and moved into place only after
 // it succeeds, so a failed re-clone leaves the existing repository intact.
-func recloneRepo(path string, src repoSource, clientOpts []client.Option) error {
+func recloneRepo(ctx context.Context, path string, src repoSource, clientOpts []client.Option) error {
 	tmp, err := os.MkdirTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-")
 	if err != nil {
 		return fmt.Errorf("failed to create temp dir for re-clone: %w", err)
@@ -421,7 +428,7 @@ func recloneRepo(path string, src repoSource, clientOpts []client.Option) error 
 	if err := os.RemoveAll(tmp); err != nil {
 		return fmt.Errorf("failed to prepare temp dir for re-clone: %w", err)
 	}
-	if err := cloneRepo(tmp, src, clientOpts); err != nil {
+	if err := cloneRepo(ctx, tmp, src, clientOpts); err != nil {
 		return fmt.Errorf("failed to re-clone repo: %w", err)
 	}
 	return replaceRepoDir(tmp, path)

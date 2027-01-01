@@ -453,7 +453,7 @@ Renders an app and pushes it to the device. If `background` is `false`, the devi
 
 | Field | Required | Description |
 |-------|----------|-------------|
-| `app_id` | No* | The app identifier (e.g. `"clock"`, `"weather"`). Required only if `installationID` is not provided or references a non-existent installation. |
+| `app_id` | No* | The app identifier (e.g. `"clock"`, `"weather"`). Required only if `installationID` is not provided or references a non-existent installation. A bare ID resolves to the first of your app sources that has it, in the order set under Settings, then to your uploaded apps. Append `@<source>` to pick one source regardless of order: `clock@system`, `myapp@my-apps` (the key shown for the source), or `myapp@uploads`. |
 | `installationID` | No | Installation name. If provided and valid, the app path is inferred from the existing installation, and its saved config is used if `config` is omitted. |
 | `config` | No | App configuration. If omitted and `installationID` is provided, uses saved config from that installation. |
 | `background` | No | If `true`, saves the image without interrupting the device (default: `false`) |

@@ -44,28 +44,31 @@ import (
 
 var packageNameRegex = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
-// handleAddAppGet renders the app catalog page listing system apps, user apps, and external provider apps.
-func (s *Server) handleAddAppGet(w http.ResponseWriter, r *http.Request) {
-	user := GetUser(r)
-	device := GetDevice(r)
+// AppSection is one group of apps on the add-app page: the user's uploads,
+// one app source, or external provider apps.
+type AppSection struct {
+	Title    string
+	SearchID string
+	GridID   string
+	Apps     []apps.AppMetadata
+	// IsUploads marks the uploads group, whose cards offer deletion.
+	IsUploads bool
+	// IsSystem marks the system apps group, which has install counts,
+	// catalog links and the version line.
+	IsSystem  bool
+	RepoInfo  *gitutils.RepoInfo
+	Providers []string
+}
 
-	systemApps := s.ListSystemApps()
-	// Use cached install counts; browsing never calls Niblet Cloud.
-	s.systemAppsCacheMutex.RLock()
-	for i := range systemApps {
-		if count, ok := s.installCounts[systemApps[i].ID]; ok {
-			systemApps[i].InstallCount = &count
-		}
-	}
-	s.systemAppsCacheMutex.RUnlock()
-	customApps := apps.ListUserApps(s.DataDir, user.Username)
-
-	// External Provider Apps (e.g. Screeny)
+// externalProviderApps lists the enabled apps of external providers (e.g.
+// Screeny) and the provider names for the provider filter.
+func (s *Server) externalProviderApps(ctx context.Context) ([]apps.AppMetadata, []string) {
 	titleCaser := cases.Title(language.English)
 	providerNames := []string{"Tronbyt"}
+	var result []apps.AppMetadata
 
 	for _, provider := range s.ListExternalProviders() {
-		extApps, err := provider.ListApps(r.Context())
+		extApps, err := provider.ListApps(ctx)
 		if err != nil {
 			slog.Warn("Failed to list external apps", "provider", provider.Name(), "error", err)
 			continue
@@ -96,42 +99,110 @@ func (s *Server) handleAddAppGet(w http.ResponseWriter, r *http.Request) {
 				Provider:            provider.Name(),
 				RecommendedInterval: 10,
 			}
-			appMeta := apps.AppMetadata{
+			result = append(result, apps.AppMetadata{
 				Manifest: manifest,
 				Path:     fmt.Sprintf("%s:%s", provider.Name(), ext.ID),
+			})
+		}
+	}
+
+	if len(providerNames) <= 1 {
+		providerNames = nil
+	}
+	return result, providerNames
+}
+
+// handleAddAppGet renders the app catalog page: the user's uploads, then one
+// group per app source in the user's order. External provider apps join the
+// system group, or get their own when the user removed the system source.
+func (s *Server) handleAddAppGet(w http.ResponseWriter, r *http.Request) {
+	user := GetUser(r)
+	device := GetDevice(r)
+	localizer := s.getLocalizer(r)
+
+	var sections []AppSection
+	if uploaded := s.listUploadedApps(user.Username); len(uploaded) > 0 {
+		sections = append(sections, AppSection{
+			Title:     s.localizeOrID(localizer, "Uploaded Apps"),
+			SearchID:  "custom_search",
+			GridID:    "custom_app_grid",
+			Apps:      uploaded,
+			IsUploads: true,
+		})
+	}
+
+	extApps, providerNames := s.externalProviderApps(r.Context())
+	hasSystem := false
+	for _, group := range s.listAppSourceApps(user) {
+		if group.Source.Kind == data.AppSourceSystem {
+			hasSystem = true
+			systemApps := group.Apps
+			// Use cached install counts; browsing never calls Niblet Cloud.
+			s.systemAppsCacheMutex.RLock()
+			for i := range systemApps {
+				if count, ok := s.installCounts[systemApps[i].ID]; ok {
+					systemApps[i].InstallCount = &count
+				}
 			}
-			systemApps = append(systemApps, appMeta)
+			s.systemAppsCacheMutex.RUnlock()
+			sections = append(sections, AppSection{
+				Title:     s.localizeOrID(localizer, "System Apps"),
+				SearchID:  "system_search",
+				GridID:    "system_app_grid",
+				Apps:      append(systemApps, extApps...),
+				IsSystem:  true,
+				RepoInfo:  s.systemRepoInfo(),
+				Providers: providerNames,
+			})
+			continue
 		}
+		var info *gitutils.RepoInfo
+		if dir, err := s.appSourceDir(user.Username, group.Source); err == nil {
+			info, _ = gitutils.GetRepoInfo(dir, group.Source.URL)
+		}
+		sections = append(sections, AppSection{
+			Title:    appSourceLabel(group.Source.URL),
+			SearchID: "src_" + group.Source.Key + "_search",
+			GridID:   "src_" + group.Source.Key + "_app_grid",
+			Apps:     group.Apps,
+			RepoInfo: info,
+		})
+	}
+	if !hasSystem && len(extApps) > 0 {
+		sections = append(sections, AppSection{
+			Title:     s.localizeOrID(localizer, "External Apps"),
+			SearchID:  "external_search",
+			GridID:    "external_app_grid",
+			Apps:      extApps,
+			Providers: providerNames,
+		})
 	}
 
-	var availableProviders []string
-	if len(providerNames) > 1 {
-		availableProviders = providerNames
-	}
-
-	s.markInstalledApps(device, systemApps, customApps)
-
-	var systemRepoInfo *gitutils.RepoInfo
-	if s.Config.SystemAppsRepo != "" {
-		path := filepath.Join(s.DataDir, "system-apps")
-		info, err := gitutils.GetRepoInfo(path, s.Config.SystemAppsRepo)
-		if err != nil {
-			slog.Error("Failed to get system repo info for addapp", "error", err)
-		} else {
-			systemRepoInfo = info
-		}
+	for i := range sections {
+		s.markInstalledApps(device, sections[i].Apps, nil)
 	}
 
 	s.renderTemplate(w, r, "addapp", TemplateData{
-		User:              user,
-		Device:            device,
-		SystemApps:        systemApps,
-		CustomApps:        customApps,
-		Providers:         availableProviders,
-		SystemRepoInfo:    systemRepoInfo,
-		PublicAppsCatalog: apps.UsesPublicAppsCatalog(s.Config.SystemAppsRepo),
-		Config:            &config.TemplateConfig{Production: s.Config.Production},
+		User:               user,
+		Device:             device,
+		AppSections:        sections,
+		HasSystemAppSource: hasSystem,
+		PublicAppsCatalog:  apps.UsesPublicAppsCatalog(s.Config.SystemAppsRepo),
+		Config:             &config.TemplateConfig{Production: s.Config.Production},
 	})
+}
+
+// systemRepoInfo describes the shared system apps clone, or nil.
+func (s *Server) systemRepoInfo() *gitutils.RepoInfo {
+	if s.Config.SystemAppsRepo == "" {
+		return nil
+	}
+	info, err := gitutils.GetRepoInfo(filepath.Join(s.DataDir, "system-apps"), s.Config.SystemAppsRepo)
+	if err != nil {
+		slog.Error("Failed to get system repo info", "error", err)
+		return nil
+	}
+	return info
 }
 
 func (s *Server) markInstalledApps(device *data.Device, systemApps []apps.AppMetadata, customApps []apps.AppMetadata) {
@@ -402,7 +473,7 @@ func (s *Server) communityInstallDevices(devices []data.Device, app *apps.AppMet
 			choice.DisplayLabel = "Square"
 			if app.Supports64x64 {
 				if app.PreviewSquare != "" {
-					choice.PreviewURL = fmt.Sprintf("/preview/app/%s?display=square", url.PathEscape(app.ID))
+					choice.PreviewURL = fmt.Sprintf("/preview/app/%s?display=square", url.PathEscape(app.ID)+apps.AppRefSeparator+data.SystemAppSourceKey)
 				}
 			} else {
 				choice.Compatible = false
@@ -411,12 +482,12 @@ func (s *Server) communityInstallDevices(devices []data.Device, app *apps.AppMet
 		case device.Type.Supports2x():
 			choice.DisplayLabel = "Wide / 2x"
 			if app.Preview != "" {
-				choice.PreviewURL = fmt.Sprintf("/preview/app/%s?display=wide", url.PathEscape(app.ID))
+				choice.PreviewURL = fmt.Sprintf("/preview/app/%s?display=wide", url.PathEscape(app.ID)+apps.AppRefSeparator+data.SystemAppSourceKey)
 			}
 		default:
 			choice.DisplayLabel = "Standard / 1x"
 			if app.Preview != "" {
-				choice.PreviewURL = fmt.Sprintf("/preview/app/%s?display=standard", url.PathEscape(app.ID))
+				choice.PreviewURL = fmt.Sprintf("/preview/app/%s?display=standard", url.PathEscape(app.ID)+apps.AppRefSeparator+data.SystemAppSourceKey)
 			}
 		}
 
@@ -616,29 +687,27 @@ func (s *Server) handleAppThumbnail(w http.ResponseWriter, r *http.Request) {
 
 	user, _ := UserFromContext(r.Context())
 
-	var appMeta *apps.AppMetadata
+	// 1. Look the reference up in the user's app sources and uploads
+	// ("clock@system", "myapp@my-apps", or a bare ID in list order).
+	appMeta := s.resolveAppRef(user, id)
 
-	// 1. Check system apps cache
-	s.systemAppsCacheMutex.RLock()
-	for i := range s.systemAppsCache {
-		if s.systemAppsCache[i].ID == id {
-			meta := s.systemAppsCache[i]
-			appMeta = &meta
-			break
+	// 2. Fall back to the system apps, for a user who removed the system
+	// source but follows a community install link. Their previews are the
+	// same for every user, so this reveals nothing.
+	if appMeta == nil {
+		systemID := id
+		if appID, key, ok := apps.SplitAppRef(id); ok && key == data.SystemAppSourceKey {
+			systemID = appID
 		}
-	}
-	s.systemAppsCacheMutex.RUnlock()
-
-	// 2. If not found in system apps, check user apps (if logged in)
-	if appMeta == nil && user != nil {
-		userApps := apps.ListUserApps(s.DataDir, user.Username)
-		for i := range userApps {
-			if userApps[i].ID == id {
-				meta := userApps[i]
+		s.systemAppsCacheMutex.RLock()
+		for i := range s.systemAppsCache {
+			if s.systemAppsCache[i].ID == systemID {
+				meta := s.systemAppsCache[i]
 				appMeta = &meta
 				break
 			}
 		}
+		s.systemAppsCacheMutex.RUnlock()
 	}
 
 	if appMeta == nil {
